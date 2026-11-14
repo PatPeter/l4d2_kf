@@ -1,0 +1,88 @@
+#if defined _l4d2_kf_perks_included
+	#endinput
+#endif
+#define _l4d2_kf_perks_included
+
+/**
+ * Killing Floor perks for Left 4 Dead 2.
+ */
+enum KFPerk
+{
+	Perk_None = -1,
+	Perk_Medic = 0,
+	Perk_Support,
+	Perk_Commando,
+	Perk_Sharpshooter,
+	Perk_Berserker,
+	Perk_Firebug,
+	Perk_Demolitions,
+	Perk_Count
+};
+
+/**
+ * Called after a player's perk level goes up.
+ *
+ * @param client        Client index.
+ * @param perk          Perk that leveled up.
+ * @param newLevel      New level.
+ */
+forward void KF_OnPerkLevelUp(int client, KFPerk perk, int newLevel);
+
+/**
+ * Called after a player selects a perk, including when their saved perk loads.
+ *
+ * @param client        Client index.
+ * @param perk          Selected perk.
+ */
+forward void KF_OnPerkSelected(int client, KFPerk perk);
+
+/**
+ * Gets the client's selected perk.
+ *
+ * @return              Selected perk, or Perk_None if the data hasn't loaded.
+ */
+native KFPerk KF_GetClientPerk(int client);
+
+/**
+ * Gets the client's level in a perk.
+ */
+native int KF_GetPerkLevel(int client, KFPerk perk);
+
+/**
+ * Gets the client's raw progress stat in a perk (damage, heal points, headshot kills...).
+ */
+native int KF_GetPerkStat(int client, KFPerk perk);
+
+/**
+ * Adds raw progress to a perk. The XP multiplier is NOT applied.
+ *
+ * @return              True if the stat was added (client loaded and valid).
+ */
+native bool KF_AddPerkStat(int client, KFPerk perk, int amount);
+
+/**
+ * Returns whether the client's progress has loaded from the database.
+ */
+native bool KF_IsClientLoaded(int client);
+
+public SharedPlugin __pl_l4d2_kf_perks =
+{
+	name = "l4d2_kf_perks",
+	file = "l4d2_kf_perks.smx",
+#if defined REQUIRE_PLUGIN
+	required = 1,
+#else
+	required = 0,
+#endif
+};
+
+#if !defined REQUIRE_PLUGIN
+public void __pl_l4d2_kf_perks_SetNTVOptional()
+{
+	MarkNativeAsOptional("KF_GetClientPerk");
+	MarkNativeAsOptional("KF_GetPerkLevel");
+	MarkNativeAsOptional("KF_GetPerkStat");
+	MarkNativeAsOptional("KF_AddPerkStat");
+	MarkNativeAsOptional("KF_IsClientLoaded");
+}
+#endif
