@@ -4,21 +4,24 @@
  * Brings Killing Floor 1's perk progression to L4D2. Like KF1, every perk's
  * stat accumulates all the time, whichever perk is selected:
  *
- *   Field Medic        HP healed on teammates, defibs, passing pills/adrenaline
+ *   Field Medic        HP healed on teammates, defibs, passing pills/adrenaline,
+ *                      AND saves (freeing pinned teammates + revives + ledge saves)
  *   Support Specialist damage with shotguns
  *   Commando           damage with SMGs/rifles
- *   Sharpshooter       headshot KILLS with snipers/pistols
+ *   Sharpshooter       headshot KILLS with any gun
  *   Berserker          damage with melee weapons/chainsaw
  *   Firebug            fire damage (molotov, gas can, fireworks, incendiary ammo)
  *   Demolitions        explosive damage (pipe bomb, propane, oxygen, grenade launcher, explosive ammo)
+ *   Survivalist        kills of commons, each special infected class and witches
+ *   Gunslinger         damage with pistols/dual pistols/magnum, AND headshot hits with them
  *
  * Infected perks are the class you spawned as (no selection). They level from
  * damage dealt to survivors: main attack (ability) + right click (claw/rock).
  * The Boomer levels from bile-assist damage (commons hitting survivors it
  * biled) + claw damage, AND a number of survivors boomed.
  *
- * The plugin doubles as a statistics plugin: the per-attack breakdown is saved
- * as named stats in kf_stats (see g_sStatNames).
+ * The plugin doubles as a statistics plugin: per-weapon, per-source and
+ * per-attack breakdowns are saved as named stats in kf_stats (see g_sStatNames).
  *
  * Level thresholds live in configs/kf_perks.cfg.
  *
@@ -45,11 +48,11 @@
 #include <sdkhooks>
 #include <l4d2_kf_perks>
 
-#define PLUGIN_VERSION		"2.0.0"
+#define PLUGIN_VERSION		"2.1"
 
-#define PERK_COUNT			14
-#define SURVIVOR_PERK_COUNT	7
-#define FIRST_INFECTED_PERK	7
+#define PERK_COUNT			16
+#define SURVIVOR_PERK_COUNT	9
+#define FIRST_INFECTED_PERK	9
 #define MAX_LEVELS			10
 #define MAX_EDICTS			2049
 
@@ -59,18 +62,40 @@
 #define UPGRADE_INCENDIARY	(1 << 0)
 #define UPGRADE_EXPLOSIVE	(1 << 1)
 #define UPGRADED_SHOT_WINDOW	0.2
+#define SAVE_DEDUPE_WINDOW		0.5
+#define HITGROUP_HEAD			1
 
 // L4D2 weapon IDs (used by weapon_given / infected_death)
 #define WEPID_PISTOL			1
+#define WEPID_SMG				2
+#define WEPID_PUMPSHOTGUN		3
+#define WEPID_AUTOSHOTGUN		4
+#define WEPID_RIFLE				5
 #define WEPID_HUNTING_RIFLE		6
+#define WEPID_SMG_SILENCED		7
+#define WEPID_SHOTGUN_CHROME	8
+#define WEPID_RIFLE_DESERT		9
 #define WEPID_SNIPER_MILITARY	10
+#define WEPID_SHOTGUN_SPAS		11
 #define WEPID_FIRST_AID_KIT		12
 #define WEPID_PAIN_PILLS		15
 #define WEPID_ADRENALINE		23
 #define WEPID_DEFIBRILLATOR		24
+#define WEPID_RIFLE_AK47		26
 #define WEPID_PISTOL_MAGNUM		32
+#define WEPID_SMG_MP5			33
+#define WEPID_RIFLE_SG552		34
 #define WEPID_SNIPER_AWP		35
 #define WEPID_SNIPER_SCOUT		36
+#define WEPID_RIFLE_M60			37
+
+// Gun classes for the Sharpshooter breakdown
+#define GUN_NONE		-1
+#define GUN_PISTOL		0
+#define GUN_SMG			1
+#define GUN_RIFLE		2
+#define GUN_SHOTGUN		3
+#define GUN_SNIPER		4
 
 // m_zombieClass values
 #define ZC_SMOKER	1
@@ -86,12 +111,14 @@
 static const char g_sPerkKeys[PERK_COUNT][] =
 {
 	"medic", "support", "commando", "sharpshooter", "berserker", "firebug", "demolitions",
+	"survivalist", "gunslinger",
 	"smoker", "boomer", "hunter", "spitter", "jockey", "charger", "tank"
 };
 
 static const char g_sDefaultNames[PERK_COUNT][] =
 {
 	"Field Medic", "Support Specialist", "Commando", "Sharpshooter", "Berserker", "Firebug", "Demolitions",
+	"Survivalist", "Gunslinger",
 	"Smoker", "Boomer", "Hunter", "Spitter", "Jockey", "Charger", "Tank"
 };
 
@@ -106,6 +133,8 @@ static const int g_iDefaultThresholds[PERK_COUNT][6] =
 	{ 25000, 100000, 500000, 1500000, 3500000, 5500000 },		// Berserker: melee damage
 	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Firebug: fire damage
 	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Demolitions: explosive damage
+	{ 25000, 100000, 500000, 1500000, 3500000, 5500000 },		// Survivalist: kills (commons + SI + witches)
+	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Gunslinger: pistol damage (+ headshot hits)
 	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Smoker: damage to survivors
 	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Boomer: bile-assist + claw damage (+ boomed count)
 	{ 25000, 100000, 500000, 1500000, 3500000, 5500000 },		// Hunter: damage to survivors
@@ -134,6 +163,85 @@ enum
 	Stat_TankPunch,
 	Stat_TankRock,
 	Stat_TankHittable,
+
+	// Survivalist: kills
+	Stat_KillsCommon,
+	Stat_KillsSmoker,
+	Stat_KillsBoomer,
+	Stat_KillsHunter,
+	Stat_KillsSpitter,
+	Stat_KillsJockey,
+	Stat_KillsCharger,
+	Stat_KillsTank,
+	Stat_KillsWitch,
+
+	// Gunslinger: second requirement
+	Stat_GunslingerHeadshots,
+
+	// Medic: second requirement (total) and its breakdown
+	Stat_MedicSaves,
+	Stat_SavedFromSmoker,
+	Stat_SavedFromHunter,
+	Stat_SavedFromJockey,
+	Stat_SavedFromCharger,
+	Stat_Revives,
+	Stat_LedgeSaves,
+
+	// Medic point sources
+	Stat_MedicHealHP,
+	Stat_MedicDefibs,
+	Stat_MedicPillsGiven,
+	Stat_MedicAdrenGiven,
+	Stat_MedicDefibGiven,
+	Stat_MedicMedkitGiven,
+
+	// Weapon damage (Support, Commando, Berserker, Gunslinger)
+	Stat_DmgPumpShotgun,
+	Stat_DmgShotgunChrome,
+	Stat_DmgAutoShotgun,
+	Stat_DmgShotgunSpas,
+	Stat_DmgSmg,
+	Stat_DmgSmgSilenced,
+	Stat_DmgSmgMp5,
+	Stat_DmgRifle,
+	Stat_DmgRifleAk47,
+	Stat_DmgRifleDesert,
+	Stat_DmgRifleSg552,
+	Stat_DmgRifleM60,
+	Stat_DmgMelee,
+	Stat_DmgChainsaw,
+	Stat_DmgPistol,
+	Stat_DmgDualPistols,
+	Stat_DmgPistolMagnum,
+
+	// Firebug sources
+	Stat_FireInferno,
+	Stat_FireFireworks,
+	Stat_FireAfterburn,
+	Stat_FireAmmo,
+
+	// Demolitions sources
+	Stat_DemoPipeBomb,
+	Stat_DemoLauncher,
+	Stat_DemoBarrel,
+	Stat_DemoAmmo,
+
+	// Survivor damage by victim type (all damage perks)
+	Stat_DmgToCommon,
+	Stat_DmgToSpecial,
+	Stat_DmgToWitch,
+	Stat_DmgToTank,
+
+	// Sharpshooter: headshot kills by victim and by gun class
+	Stat_HsKillsCommon,
+	Stat_HsKillsSpecial,
+	Stat_HsKillsWitch,
+	Stat_HsKillsPistol,
+	Stat_HsKillsSmg,
+	Stat_HsKillsRifle,
+	Stat_HsKillsShotgun,
+	Stat_HsKillsSniper,
+
 	STAT_COUNT
 };
 
@@ -145,8 +253,37 @@ static const char g_sStatNames[STAT_COUNT][] =
 	"spitter_acid_dmg", "spitter_claw_dmg",
 	"jockey_ride_dmg", "jockey_claw_dmg",
 	"charger_charge_dmg", "charger_claw_dmg",
-	"tank_punch_dmg", "tank_rock_dmg", "tank_hittable_dmg"
+	"tank_punch_dmg", "tank_rock_dmg", "tank_hittable_dmg",
+
+	"kills_common", "kills_smoker", "kills_boomer", "kills_hunter", "kills_spitter",
+	"kills_jockey", "kills_charger", "kills_tank", "kills_witch",
+
+	"gunslinger_headshots",
+
+	"medic_saves", "saved_from_smoker", "saved_from_hunter", "saved_from_jockey", "saved_from_charger",
+	"revives", "ledge_saves",
+
+	"medic_heal_hp", "medic_defibs", "medic_pills_given", "medic_adren_given", "medic_defib_given", "medic_medkit_given",
+
+	"dmg_pumpshotgun", "dmg_shotgun_chrome", "dmg_autoshotgun", "dmg_shotgun_spas",
+	"dmg_smg", "dmg_smg_silenced", "dmg_smg_mp5",
+	"dmg_rifle", "dmg_rifle_ak47", "dmg_rifle_desert", "dmg_rifle_sg552", "dmg_rifle_m60",
+	"dmg_melee", "dmg_chainsaw", "dmg_pistol", "dmg_dual_pistols", "dmg_pistol_magnum",
+
+	"fire_inferno_dmg", "fire_fireworks_dmg", "fire_afterburn_dmg", "fire_ammo_dmg",
+	"demo_pipebomb_dmg", "demo_launcher_dmg", "demo_barrel_dmg", "demo_ammo_dmg",
+
+	"dmg_to_common", "dmg_to_special", "dmg_to_witch", "dmg_to_tank",
+
+	"hs_kills_common", "hs_kills_special", "hs_kills_witch",
+	"hs_kills_pistol", "hs_kills_smg", "hs_kills_rifle", "hs_kills_shotgun", "hs_kills_sniper"
 };
+
+// Survivalist kill stat per infected perk (index - FIRST_INFECTED_PERK)
+static const int g_iKillStat[7] = { Stat_KillsSmoker, Stat_KillsBoomer, Stat_KillsHunter, Stat_KillsSpitter, Stat_KillsJockey, Stat_KillsCharger, Stat_KillsTank };
+
+// Sharpshooter headshot-kill stat per GUN_* class
+static const int g_iHsGunStat[5] = { Stat_HsKillsPistol, Stat_HsKillsSmg, Stat_HsKillsRifle, Stat_HsKillsShotgun, Stat_HsKillsSniper };
 
 // Per infected perk (index - FIRST_INFECTED_PERK): main attack, right click, extra (-1 = none)
 static const int g_iInfMainStat[7] =  { Stat_SmokerTongue, Stat_BoomerBile, Stat_HunterPounce, Stat_SpitterAcid, Stat_JockeyRide, Stat_ChargerCharge, Stat_TankPunch };
@@ -155,8 +292,10 @@ static const int g_iInfExtraStat[7] = { -1, -1, -1, -1, -1, -1, Stat_TankHittabl
 static const char g_sInfMainLabel[7][] = { "tongue", "bile assist", "pounce", "acid", "ride", "charge", "punch" };
 static const char g_sInfAltLabel[7][] =  { "claw", "claw", "claw", "claw", "claw", "claw", "rock" };
 
-// Boomer's second requirement: survivors boomed (KF1 Medic ladder)
-static const int g_iDefaultBoomedThresholds[6] = { 200, 750, 4000, 12000, 25000, 100000 };
+// Second requirements
+static const int g_iDefaultBoomedThresholds[6] = { 200, 750, 4000, 12000, 25000, 100000 };	// Boomer: survivors boomed (KF1 Medic ladder)
+static const int g_iDefaultSavesThresholds[6] = { 20, 100, 500, 1500, 3000, 5000 };			// Medic: pin saves + revives + ledge saves
+static const int g_iDefaultHeadshotThresholds[6] = { 30, 100, 700, 2500, 5500, 8500 };		// Gunslinger: headshot hits
 
 // ---- Config ----
 char g_sPerkName[PERK_COUNT][64];
@@ -203,12 +342,17 @@ bool g_bPreIncap[MAXPLAYERS + 1];
 // ---- Boomer bile tracking ----
 int g_iBiledBy[MAXPLAYERS + 1];		// userid of the Boomer whose bile covers this survivor (0 = none)
 
+// ---- Medic saves ----
+int g_iPinVictim[MAXPLAYERS + 1];		// userid of the survivor this SI was pinning at its last damage (0 = none)
+float g_fLastSaveTime[MAXPLAYERS + 1];	// per pinned survivor, so one rescue isn't credited twice
+
 // ---- State ----
 bool g_bLateLoad;
 bool g_bLeftStartArea;
 Database g_hDB;
 StringMap g_hWeaponPerk;	// weapon classname -> perk index (Sharpshooter entries mean "gun, no damage XP")
-StringMap g_hSharpWeapon;	// weapon name without "weapon_" prefix -> true
+StringMap g_hWeaponStat;	// weapon classname -> Stat_Dmg* breakdown stat
+StringMap g_hGunClass;		// weapon name without "weapon_" prefix -> GUN_* class
 StringMap g_hStatIndex;		// named stat -> index
 ConVar g_cvPillsDecay;
 
@@ -302,6 +446,13 @@ public void OnPluginStart()
 	HookEvent("player_left_start_area", Event_LeftStartArea, EventHookMode_PostNoCopy);
 	HookEvent("player_now_it", Event_PlayerNowIt);
 	HookEvent("player_no_longer_it", Event_PlayerNoLongerIt);
+	HookEvent("revive_success", Event_ReviveSuccess);
+	HookEvent("tongue_pull_stopped", Event_SmokerSave);
+	HookEvent("choke_stopped", Event_SmokerSave);
+	HookEvent("pounce_stopped", Event_PounceStopped);
+	HookEvent("jockey_ride_end", Event_JockeyRideEnd);
+	HookEvent("charger_pummel_end", Event_ChargerEnd);
+	HookEvent("charger_carry_end", Event_ChargerEnd);
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -348,6 +499,13 @@ public void OnMapStart()
 	}
 
 	CreateTimer(g_cvSaveInterval.FloatValue, Timer_AutoSave, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+
+	// Game time restarts each map.
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		g_fLastSaveTime[i] = 0.0;
+		g_iPinVictim[i] = 0;
+	}
 }
 
 public void OnMapEnd()
@@ -366,46 +524,55 @@ public Action Timer_AutoSave(Handle timer)
 // Config
 // =====================================================================
 
+void AddWeapon(const char[] classname, KFPerk perk, int stat, int gunClass)
+{
+	g_hWeaponPerk.SetValue(classname, perk);
+	if (stat != -1)
+	{
+		g_hWeaponStat.SetValue(classname, stat);
+	}
+	if (gunClass != GUN_NONE)
+	{
+		g_hGunClass.SetValue(classname[7], gunClass); // without "weapon_"
+	}
+}
+
 void BuildWeaponMaps()
 {
 	g_hWeaponPerk = new StringMap();
+	g_hWeaponStat = new StringMap();
+	g_hGunClass = new StringMap();
 
 	// Support: shotguns
-	g_hWeaponPerk.SetValue("weapon_pumpshotgun", Perk_Support);
-	g_hWeaponPerk.SetValue("weapon_shotgun_chrome", Perk_Support);
-	g_hWeaponPerk.SetValue("weapon_autoshotgun", Perk_Support);
-	g_hWeaponPerk.SetValue("weapon_shotgun_spas", Perk_Support);
+	AddWeapon("weapon_pumpshotgun", Perk_Support, Stat_DmgPumpShotgun, GUN_SHOTGUN);
+	AddWeapon("weapon_shotgun_chrome", Perk_Support, Stat_DmgShotgunChrome, GUN_SHOTGUN);
+	AddWeapon("weapon_autoshotgun", Perk_Support, Stat_DmgAutoShotgun, GUN_SHOTGUN);
+	AddWeapon("weapon_shotgun_spas", Perk_Support, Stat_DmgShotgunSpas, GUN_SHOTGUN);
 
 	// Commando: SMGs and rifles
-	g_hWeaponPerk.SetValue("weapon_smg", Perk_Commando);
-	g_hWeaponPerk.SetValue("weapon_smg_silenced", Perk_Commando);
-	g_hWeaponPerk.SetValue("weapon_smg_mp5", Perk_Commando);
-	g_hWeaponPerk.SetValue("weapon_rifle", Perk_Commando);
-	g_hWeaponPerk.SetValue("weapon_rifle_ak47", Perk_Commando);
-	g_hWeaponPerk.SetValue("weapon_rifle_desert", Perk_Commando);
-	g_hWeaponPerk.SetValue("weapon_rifle_sg552", Perk_Commando);
-	g_hWeaponPerk.SetValue("weapon_rifle_m60", Perk_Commando);
+	AddWeapon("weapon_smg", Perk_Commando, Stat_DmgSmg, GUN_SMG);
+	AddWeapon("weapon_smg_silenced", Perk_Commando, Stat_DmgSmgSilenced, GUN_SMG);
+	AddWeapon("weapon_smg_mp5", Perk_Commando, Stat_DmgSmgMp5, GUN_SMG);
+	AddWeapon("weapon_rifle", Perk_Commando, Stat_DmgRifle, GUN_RIFLE);
+	AddWeapon("weapon_rifle_ak47", Perk_Commando, Stat_DmgRifleAk47, GUN_RIFLE);
+	AddWeapon("weapon_rifle_desert", Perk_Commando, Stat_DmgRifleDesert, GUN_RIFLE);
+	AddWeapon("weapon_rifle_sg552", Perk_Commando, Stat_DmgRifleSg552, GUN_RIFLE);
+	AddWeapon("weapon_rifle_m60", Perk_Commando, Stat_DmgRifleM60, GUN_RIFLE);
 
 	// Berserker: melee
-	g_hWeaponPerk.SetValue("weapon_melee", Perk_Berserker);
-	g_hWeaponPerk.SetValue("weapon_chainsaw", Perk_Berserker);
+	AddWeapon("weapon_melee", Perk_Berserker, Stat_DmgMelee, GUN_NONE);
+	AddWeapon("weapon_chainsaw", Perk_Berserker, Stat_DmgChainsaw, GUN_NONE);
 
-	// Sharpshooter weapons: no damage XP, but still guns for the upgraded ammo rule
-	g_hWeaponPerk.SetValue("weapon_hunting_rifle", Perk_Sharpshooter);
-	g_hWeaponPerk.SetValue("weapon_sniper_military", Perk_Sharpshooter);
-	g_hWeaponPerk.SetValue("weapon_sniper_awp", Perk_Sharpshooter);
-	g_hWeaponPerk.SetValue("weapon_sniper_scout", Perk_Sharpshooter);
-	g_hWeaponPerk.SetValue("weapon_pistol", Perk_Sharpshooter);
-	g_hWeaponPerk.SetValue("weapon_pistol_magnum", Perk_Sharpshooter);
+	// Gunslinger: pistols (dual pistols are a weapon_pistol, see IsDualPistols)
+	AddWeapon("weapon_pistol", Perk_Gunslinger, Stat_DmgPistol, GUN_PISTOL);
+	AddWeapon("weapon_pistol_magnum", Perk_Gunslinger, Stat_DmgPistolMagnum, GUN_PISTOL);
+	g_hGunClass.SetValue("dual_pistols", GUN_PISTOL); // player_death weapon name
 
-	g_hSharpWeapon = new StringMap();
-	g_hSharpWeapon.SetValue("hunting_rifle", true);
-	g_hSharpWeapon.SetValue("sniper_military", true);
-	g_hSharpWeapon.SetValue("sniper_awp", true);
-	g_hSharpWeapon.SetValue("sniper_scout", true);
-	g_hSharpWeapon.SetValue("pistol", true);
-	g_hSharpWeapon.SetValue("dual_pistols", true);
-	g_hSharpWeapon.SetValue("pistol_magnum", true);
+	// Snipers: no damage XP, but still guns for the upgraded ammo rule
+	AddWeapon("weapon_hunting_rifle", Perk_Sharpshooter, -1, GUN_SNIPER);
+	AddWeapon("weapon_sniper_military", Perk_Sharpshooter, -1, GUN_SNIPER);
+	AddWeapon("weapon_sniper_awp", Perk_Sharpshooter, -1, GUN_SNIPER);
+	AddWeapon("weapon_sniper_scout", Perk_Sharpshooter, -1, GUN_SNIPER);
 }
 
 /**
@@ -437,6 +604,19 @@ int ParseLevels(const char[] levels, int[] out, const char[] perkKey, const char
 	return count;
 }
 
+void SetupReq(KFPerk perkId, int stat, const char[] cfgKey, const char[] label, const int[] defaults)
+{
+	int perk = view_as<int>(perkId);
+	g_iReqStat[perk] = stat;
+	strcopy(g_sReqKey[perk], sizeof(g_sReqKey[]), cfgKey);
+	strcopy(g_sReqLabel[perk], sizeof(g_sReqLabel[]), label);
+	g_iReqLevelCount[perk] = 6;
+	for (int l = 0; l < 6; l++)
+	{
+		g_iReqThreshold[perk][l] = defaults[l];
+	}
+}
+
 void LoadPerkConfig()
 {
 	// Defaults first, so a missing/broken config still gives KF1 values.
@@ -454,16 +634,10 @@ void LoadPerkConfig()
 		g_sReqLabel[p][0] = '\0';
 	}
 
-	// Boomer: every level also needs a number of survivors boomed.
-	int boomer = view_as<int>(Perk_Boomer);
-	g_iReqStat[boomer] = Stat_BoomerBoomed;
-	strcopy(g_sReqKey[boomer], sizeof(g_sReqKey[]), "levels_boomed");
-	strcopy(g_sReqLabel[boomer], sizeof(g_sReqLabel[]), "boomed");
-	g_iReqLevelCount[boomer] = 6;
-	for (int l = 0; l < 6; l++)
-	{
-		g_iReqThreshold[boomer][l] = g_iDefaultBoomedThresholds[l];
-	}
+	// Perks where every level also needs a second named stat.
+	SetupReq(Perk_Boomer, Stat_BoomerBoomed, "levels_boomed", "boomed", g_iDefaultBoomedThresholds);
+	SetupReq(Perk_Medic, Stat_MedicSaves, "levels_saves", "saves", g_iDefaultSavesThresholds);
+	SetupReq(Perk_Gunslinger, Stat_GunslingerHeadshots, "levels_headshots", "headshots", g_iDefaultHeadshotThresholds);
 
 	char path[PLATFORM_MAX_PATH];
 	BuildPath(Path_SM, path, sizeof(path), "configs/kf_perks.cfg");
@@ -562,6 +736,8 @@ void ResetClient(int client)
 		g_bNamedDirty[client][s] = false;
 	}
 	g_iBiledBy[client] = 0;
+	g_iPinVictim[client] = 0;
+	g_fLastSaveTime[client] = 0.0;
 	g_iSelected[client] = view_as<int>(Perk_Medic);
 	g_bLoaded[client] = false;
 	g_bDirty[client] = false;
@@ -826,7 +1002,7 @@ int FindStatByName(const char[] name)
 }
 
 // =====================================================================
-// Damage perks (Support, Commando, Berserker, Firebug, Demolitions)
+// Damage perks (Support, Commando, Berserker, Firebug, Demolitions, Gunslinger)
 // =====================================================================
 
 public void OnEntityCreated(int entity, const char[] classname)
@@ -842,6 +1018,75 @@ void HookDamage(int entity)
 {
 	SDKHook(entity, SDKHook_OnTakeDamageAlive, OnTakeDamageAlive_Pre);
 	SDKHook(entity, SDKHook_OnTakeDamageAlivePost, OnTakeDamageAlive_Post);
+	SDKHook(entity, SDKHook_TraceAttack, OnTraceAttack);
+}
+
+// Gunslinger: every pistol/magnum bullet that hits an infected's head (KF2 counts hits, not kills).
+public Action OnTraceAttack(int victim, int &attacker, int &inflictor, float &damage, int &damagetype,
+	int &ammotype, int hitbox, int hitgroup)
+{
+	if (hitgroup != HITGROUP_HEAD || !IsEarningSurvivor(attacker))
+	{
+		return Plugin_Continue;
+	}
+
+	if (victim <= MaxClients)
+	{
+		if (!IsClientInGame(victim) || GetClientTeam(victim) != TEAM_INFECTED)
+		{
+			return Plugin_Continue;
+		}
+	}
+
+	int wep = GetEntPropEnt(attacker, Prop_Send, "m_hActiveWeapon");
+	if (wep <= MaxClients || !IsValidEntity(wep))
+	{
+		return Plugin_Continue;
+	}
+
+	char wepCls[64];
+	GetEntityClassname(wep, wepCls, sizeof(wepCls));
+	if (StrEqual(wepCls, "weapon_pistol") || StrEqual(wepCls, "weapon_pistol_magnum"))
+	{
+		AddNamedStat(attacker, Stat_GunslingerHeadshots, 1);
+		if (g_cvDebug.BoolValue)
+		{
+			PrintToConsole(attacker, "[KF] headshot hit on %d with %s (gunslinger_headshots %d)",
+				victim, wepCls, g_iNamedStat[attacker][Stat_GunslingerHeadshots]);
+		}
+	}
+	return Plugin_Continue;
+}
+
+bool IsDualPistols(int weapon)
+{
+	if (HasEntProp(weapon, Prop_Send, "m_isDualWielding"))
+	{
+		return GetEntProp(weapon, Prop_Send, "m_isDualWielding") != 0;
+	}
+	if (HasEntProp(weapon, Prop_Send, "m_hasDualWeapons"))
+	{
+		return GetEntProp(weapon, Prop_Send, "m_hasDualWeapons") != 0;
+	}
+	return false;
+}
+
+// The survivor this SI is pinning right now, or 0.
+int GetPinVictim(int client)
+{
+	static const char props[][] = { "m_pounceVictim", "m_tongueVictim", "m_jockeyVictim", "m_pummelVictim", "m_carryVictim" };
+	for (int i = 0; i < sizeof(props); i++)
+	{
+		if (HasEntProp(client, Prop_Send, props[i]))
+		{
+			int v = GetEntPropEnt(client, Prop_Send, props[i]);
+			if (v > 0 && v <= MaxClients && IsClientInGame(v))
+			{
+				return v;
+			}
+		}
+	}
+	return 0;
 }
 
 public Action OnTakeDamageAlive_Pre(int victim, int &attacker, int &inflictor, float &damage, int &damagetype)
@@ -853,6 +1098,12 @@ public Action OnTakeDamageAlive_Pre(int victim, int &attacker, int &inflictor, f
 		{
 			g_iPreTempHealth[victim] = GetSurvivorTempHealth(victim);
 			g_bPreIncap[victim] = IsIncapacitated(victim);
+		}
+		else if (victim <= MaxClients && IsClientInGame(victim) && GetClientTeam(victim) == TEAM_INFECTED)
+		{
+			// Remember who this SI is pinning, so a survivor who kills it gets a save.
+			int pinned = GetPinVictim(victim);
+			g_iPinVictim[victim] = pinned > 0 ? GetClientUserId(pinned) : 0;
 		}
 	}
 	return Plugin_Continue;
@@ -890,7 +1141,8 @@ public void OnTakeDamageAlive_Post(int victim, int attacker, int inflictor, floa
 		return;
 	}
 
-	int perk = ClassifyDamage(attacker, inflictor, weapon, damagetype);
+	int stat = -1;
+	int perk = ClassifyDamage(attacker, inflictor, weapon, damagetype, stat);
 	if (perk == -1)
 	{
 		return;
@@ -907,11 +1159,25 @@ public void OnTakeDamageAlive_Post(int victim, int attacker, int inflictor, floa
 		{
 			GetEntityClassname(weapon, wepCls, sizeof(wepCls));
 		}
-		PrintToConsole(attacker, "[KF] hit %d: %d dmg type=0x%X inflictor=%s weapon=%s -> %s",
-			victim, dealt, damagetype, infCls, wepCls, g_sPerkName[perk]);
+		PrintToConsole(attacker, "[KF] hit %d: %d dmg type=0x%X inflictor=%s weapon=%s -> %s (%s)",
+			victim, dealt, damagetype, infCls, wepCls, g_sPerkName[perk], stat != -1 ? g_sStatNames[stat] : "-");
 	}
 
+	AddNamedStat(attacker, stat, dealt);
+	AddNamedStat(attacker, GetVictimTypeStat(victim), dealt);
 	AddStat(attacker, perk, dealt, true);
+}
+
+// dmg_to_common / dmg_to_special / dmg_to_witch / dmg_to_tank
+int GetVictimTypeStat(int victim)
+{
+	if (victim <= MaxClients)
+	{
+		return GetEntProp(victim, Prop_Send, "m_zombieClass") == ZC_TANK ? Stat_DmgToTank : Stat_DmgToSpecial;
+	}
+	char cls[16];
+	GetEntityClassname(victim, cls, sizeof(cls));
+	return StrEqual(cls, "witch") ? Stat_DmgToWitch : Stat_DmgToCommon;
 }
 
 // =====================================================================
@@ -1137,10 +1403,13 @@ public void Event_PlayerNoLongerIt(Event event, const char[] name, bool dontBroa
  *   1. Fire (molotov, gas can, fireworks, afterburn, incendiary rounds) -> Firebug
  *   2. Explosions from non-weapon sources (pipe bomb, propane, oxygen, grenade launcher) -> Demolitions
  *   3. Bullets fired with incendiary/explosive upgraded ammo -> Firebug/Demolitions
- *   4. The weapon used (shotgun, rifle, melee). Snipers/pistols give no damage XP.
+ *   4. The weapon used (shotgun, rifle, melee, pistol). Snipers give no damage XP.
+ *
+ * stat receives the named breakdown stat for the hit (-1 = none).
  */
-int ClassifyDamage(int attacker, int inflictor, int weapon, int damagetype)
+int ClassifyDamage(int attacker, int inflictor, int weapon, int damagetype, int &stat)
 {
+	stat = -1;
 	char infCls[64];
 	if (inflictor > MaxClients && IsValidEntity(inflictor))
 	{
@@ -1150,22 +1419,38 @@ int ClassifyDamage(int attacker, int inflictor, int weapon, int damagetype)
 	bool inflictorIsWeapon = StrContains(infCls, "weapon_") == 0;
 
 	// 1. Fire
-	if ((damagetype & DMG_BURN)
-		|| StrEqual(infCls, "inferno")
-		|| StrEqual(infCls, "entityflame")
-		|| StrEqual(infCls, "fire_cracker_blast"))
+	if (StrEqual(infCls, "inferno"))
 	{
+		stat = Stat_FireInferno; // molotov or gas can (the game doesn't tell them apart)
+		return view_as<int>(Perk_Firebug);
+	}
+	if (StrEqual(infCls, "fire_cracker_blast"))
+	{
+		stat = Stat_FireFireworks;
+		return view_as<int>(Perk_Firebug);
+	}
+	if ((damagetype & DMG_BURN) || StrEqual(infCls, "entityflame"))
+	{
+		// Burning bullets come straight from the shooter/gun; anything else is afterburn.
+		stat = (inflictor == attacker || inflictorIsWeapon) ? Stat_FireAmmo : Stat_FireAfterburn;
 		return view_as<int>(Perk_Firebug);
 	}
 
 	// 2. Explosives
-	if (StrEqual(infCls, "pipe_bomb_projectile") || StrEqual(infCls, "grenade_launcher_projectile"))
+	if (StrEqual(infCls, "pipe_bomb_projectile"))
 	{
+		stat = Stat_DemoPipeBomb;
+		return view_as<int>(Perk_Demolitions);
+	}
+	if (StrEqual(infCls, "grenade_launcher_projectile"))
+	{
+		stat = Stat_DemoLauncher;
 		return view_as<int>(Perk_Demolitions);
 	}
 	if ((damagetype & DMG_BLAST) && inflictor != attacker && !inflictorIsWeapon)
 	{
-		return view_as<int>(Perk_Demolitions); // propane/oxygen tanks, env_explosion, etc.
+		stat = Stat_DemoBarrel; // propane/oxygen tanks, env_explosion, etc.
+		return view_as<int>(Perk_Demolitions);
 	}
 
 	// Find the weapon that dealt the hit.
@@ -1203,10 +1488,12 @@ int ClassifyDamage(int attacker, int inflictor, int weapon, int damagetype)
 		int bits = GetUpgradedShotBits(attacker, wep);
 		if (bits & UPGRADE_INCENDIARY)
 		{
+			stat = Stat_FireAmmo;
 			return view_as<int>(Perk_Firebug);
 		}
 		if (bits & UPGRADE_EXPLOSIVE)
 		{
+			stat = Stat_DemoAmmo;
 			return view_as<int>(Perk_Demolitions);
 		}
 	}
@@ -1215,6 +1502,14 @@ int ClassifyDamage(int attacker, int inflictor, int weapon, int damagetype)
 	if (perk == view_as<int>(Perk_Sharpshooter))
 	{
 		return -1; // Sharpshooter levels from headshot kills only
+	}
+	if (!g_hWeaponStat.GetValue(wepCls, stat))
+	{
+		stat = -1;
+	}
+	if (stat == Stat_DmgPistol && IsDualPistols(wep))
+	{
+		stat = Stat_DmgDualPistols;
 	}
 	return perk;
 }
@@ -1286,47 +1581,62 @@ public void Event_WeaponFire(Event event, const char[] name, bool dontBroadcast)
 }
 
 // =====================================================================
-// Sharpshooter: headshot kills with snipers/pistols
+// Kills: Survivalist (every kill) and Sharpshooter (headshot kills with any gun)
 // =====================================================================
 
-bool IsSharpshooterWeapon(const char[] weaponName)
+// GUN_* class of a weapon name (with or without "weapon_"), or GUN_NONE.
+int GetGunClass(const char[] weaponName)
 {
-	char name[64];
-	strcopy(name, sizeof(name), weaponName);
-	if (StrContains(name, "weapon_") == 0)
-	{
-		strcopy(name, sizeof(name), name[7]);
-	}
-
-	bool dummy;
-	return g_hSharpWeapon.GetValue(name, dummy);
+	int offset = (StrContains(weaponName, "weapon_") == 0) ? 7 : 0;
+	int gun;
+	return g_hGunClass.GetValue(weaponName[offset], gun) ? gun : GUN_NONE;
 }
 
-bool IsSharpshooterWeaponId(int id)
+int GetGunClassById(int id)
 {
 	switch (id)
 	{
-		case WEPID_PISTOL, WEPID_HUNTING_RIFLE, WEPID_SNIPER_MILITARY,
-			WEPID_PISTOL_MAGNUM, WEPID_SNIPER_AWP, WEPID_SNIPER_SCOUT:
-		{
-			return true;
-		}
+		case WEPID_PISTOL, WEPID_PISTOL_MAGNUM:
+			return GUN_PISTOL;
+		case WEPID_SMG, WEPID_SMG_SILENCED, WEPID_SMG_MP5:
+			return GUN_SMG;
+		case WEPID_RIFLE, WEPID_RIFLE_AK47, WEPID_RIFLE_DESERT, WEPID_RIFLE_SG552, WEPID_RIFLE_M60:
+			return GUN_RIFLE;
+		case WEPID_PUMPSHOTGUN, WEPID_SHOTGUN_CHROME, WEPID_AUTOSHOTGUN, WEPID_SHOTGUN_SPAS:
+			return GUN_SHOTGUN;
+		case WEPID_HUNTING_RIFLE, WEPID_SNIPER_MILITARY, WEPID_SNIPER_AWP, WEPID_SNIPER_SCOUT:
+			return GUN_SNIPER;
 	}
-	return false;
+	return GUN_NONE;
+}
+
+void CreditKill(int attacker, int killStat)
+{
+	AddNamedStat(attacker, killStat, 1);
+	AddStat(attacker, view_as<int>(Perk_Survivalist), 1, true);
+}
+
+void CreditHeadshotKill(int attacker, int victimStat, int gun)
+{
+	if (gun == GUN_NONE)
+	{
+		return; // melee, fire, explosives
+	}
+	AddNamedStat(attacker, victimStat, 1);
+	AddNamedStat(attacker, g_iHsGunStat[gun], 1);
+	AddStat(attacker, view_as<int>(Perk_Sharpshooter), 1, true);
 }
 
 // Special infected and witches.
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 {
-	int dead = GetClientOfUserId(event.GetInt("userid"));
-	if (dead > 0)
+	int victim = GetClientOfUserId(event.GetInt("userid"));
+	int pinned = 0;
+	if (victim > 0)
 	{
-		g_iBiledBy[dead] = 0;
-	}
-
-	if (!event.GetBool("headshot"))
-	{
-		return;
+		g_iBiledBy[victim] = 0;
+		pinned = GetClientOfUserId(g_iPinVictim[victim]);
+		g_iPinVictim[victim] = 0;
 	}
 
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
@@ -1335,12 +1645,25 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 		return;
 	}
 
-	int victim = GetClientOfUserId(event.GetInt("userid"));
+	int killStat, hsStat;
 	if (victim > 0)
 	{
 		if (GetClientTeam(victim) != TEAM_INFECTED)
 		{
 			return;
+		}
+		int perk = ZombieClassToPerk(GetEntProp(victim, Prop_Send, "m_zombieClass"));
+		if (perk == -1)
+		{
+			return;
+		}
+		killStat = g_iKillStat[perk - FIRST_INFECTED_PERK];
+		hsStat = Stat_HsKillsSpecial;
+
+		// Killing an SI that was pinning a teammate is a save.
+		if (pinned > 0)
+		{
+			CreditSave(attacker, pinned, GetSavedFromStat(perk), true);
 		}
 	}
 	else
@@ -1353,24 +1676,23 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 		{
 			return;
 		}
+		killStat = Stat_KillsWitch;
+		hsStat = Stat_HsKillsWitch;
 	}
 
-	char weapon[64];
-	event.GetString("weapon", weapon, sizeof(weapon));
-	if (IsSharpshooterWeapon(weapon))
+	CreditKill(attacker, killStat);
+
+	if (event.GetBool("headshot"))
 	{
-		AddStat(attacker, view_as<int>(Perk_Sharpshooter), 1, true);
+		char weapon[64];
+		event.GetString("weapon", weapon, sizeof(weapon));
+		CreditHeadshotKill(attacker, hsStat, GetGunClass(weapon));
 	}
 }
 
 // Common infected.
 public void Event_InfectedDeath(Event event, const char[] name, bool dontBroadcast)
 {
-	if (!event.GetBool("headshot"))
-	{
-		return;
-	}
-
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
 	if (!IsEarningSurvivor(attacker))
 	{
@@ -1389,18 +1711,22 @@ public void Event_InfectedDeath(Event event, const char[] name, bool dontBroadca
 		}
 	}
 
-	bool sharp = IsSharpshooterWeaponId(event.GetInt("weapon_id"));
-	if (!sharp && event.GetInt("weapon_id") == 0)
+	CreditKill(attacker, Stat_KillsCommon);
+
+	if (!event.GetBool("headshot"))
+	{
+		return;
+	}
+
+	int weaponId = event.GetInt("weapon_id");
+	int gun = GetGunClassById(weaponId);
+	if (gun == GUN_NONE && weaponId == 0)
 	{
 		char weapon[64];
 		GetClientWeapon(attacker, weapon, sizeof(weapon));
-		sharp = IsSharpshooterWeapon(weapon);
+		gun = GetGunClass(weapon);
 	}
-
-	if (sharp)
-	{
-		AddStat(attacker, view_as<int>(Perk_Sharpshooter), 1, true);
-	}
+	CreditHeadshotKill(attacker, Stat_HsKillsCommon, gun);
 }
 
 // =====================================================================
@@ -1416,7 +1742,9 @@ public void Event_HealSuccess(Event event, const char[] name, bool dontBroadcast
 		return; // self-heals don't count, like KF1
 	}
 
-	AddStat(healer, view_as<int>(Perk_Medic), event.GetInt("health_restored"), true);
+	int restored = event.GetInt("health_restored");
+	AddNamedStat(healer, Stat_MedicHealHP, restored);
+	AddStat(healer, view_as<int>(Perk_Medic), restored, true);
 }
 
 public void Event_DefibUsed(Event event, const char[] name, bool dontBroadcast)
@@ -1424,6 +1752,7 @@ public void Event_DefibUsed(Event event, const char[] name, bool dontBroadcast)
 	int user = GetClientOfUserId(event.GetInt("userid"));
 	if (IsEarningSurvivor(user))
 	{
+		AddNamedStat(user, Stat_MedicDefibs, 1);
 		AddStat(user, view_as<int>(Perk_Medic), g_iPointsDefibUsed, true);
 	}
 }
@@ -1437,16 +1766,103 @@ public void Event_WeaponGiven(Event event, const char[] name, bool dontBroadcast
 		return;
 	}
 
-	int points;
+	int points, stat;
 	switch (event.GetInt("weapon"))
 	{
-		case WEPID_PAIN_PILLS:		points = g_iPointsPillsGiven;
-		case WEPID_ADRENALINE:		points = g_iPointsAdrenalineGiven;
-		case WEPID_DEFIBRILLATOR:	points = g_iPointsDefibGiven;
-		case WEPID_FIRST_AID_KIT:	points = g_iPointsMedkitGiven;
+		case WEPID_PAIN_PILLS:		{ points = g_iPointsPillsGiven; stat = Stat_MedicPillsGiven; }
+		case WEPID_ADRENALINE:		{ points = g_iPointsAdrenalineGiven; stat = Stat_MedicAdrenGiven; }
+		case WEPID_DEFIBRILLATOR:	{ points = g_iPointsDefibGiven; stat = Stat_MedicDefibGiven; }
+		case WEPID_FIRST_AID_KIT:	{ points = g_iPointsMedkitGiven; stat = Stat_MedicMedkitGiven; }
+		default:					return;
 	}
 
+	AddNamedStat(giver, stat, 1);
 	AddStat(giver, view_as<int>(Perk_Medic), points, true);
+}
+
+// ---- Saves: Medic's second requirement (medic_saves) ----
+
+int GetSavedFromStat(int perk)
+{
+	switch (view_as<KFPerk>(perk))
+	{
+		case Perk_Smoker:	return Stat_SavedFromSmoker;
+		case Perk_Hunter:	return Stat_SavedFromHunter;
+		case Perk_Jockey:	return Stat_SavedFromJockey;
+		case Perk_Charger:	return Stat_SavedFromCharger;
+	}
+	return -1;
+}
+
+/**
+ * Credits a save: the breakdown stat and medic_saves. With dedupe, a second
+ * credit for the same rescued survivor within SAVE_DEDUPE_WINDOW is ignored
+ * (a kill can fire both the pin-end event and player_death).
+ */
+void CreditSave(int rescuer, int victim, int stat, bool dedupe)
+{
+	if (stat == -1 || rescuer == victim || !IsEarningSurvivor(rescuer)
+		|| !IsValidClient(victim) || GetClientTeam(victim) != TEAM_SURVIVOR)
+	{
+		return;
+	}
+
+	if (dedupe)
+	{
+		float since = GetGameTime() - g_fLastSaveTime[victim];
+		if (since >= 0.0 && since < SAVE_DEDUPE_WINDOW)
+		{
+			return;
+		}
+		g_fLastSaveTime[victim] = GetGameTime();
+	}
+
+	if (g_cvDebug.BoolValue)
+	{
+		PrintToConsole(rescuer, "[KF] saved %N (%s)", victim, g_sStatNames[stat]);
+	}
+
+	AddNamedStat(rescuer, stat, 1);
+	AddNamedStat(rescuer, Stat_MedicSaves, 1);
+}
+
+public void Event_ReviveSuccess(Event event, const char[] name, bool dontBroadcast)
+{
+	int rescuer = GetClientOfUserId(event.GetInt("userid"));
+	int victim = GetClientOfUserId(event.GetInt("subject"));
+	CreditSave(rescuer, victim, event.GetBool("ledge_hang") ? Stat_LedgeSaves : Stat_Revives, false);
+}
+
+// tongue_pull_stopped / choke_stopped: userid = rescuer
+public void Event_SmokerSave(Event event, const char[] name, bool dontBroadcast)
+{
+	CreditSave(GetClientOfUserId(event.GetInt("userid")), GetClientOfUserId(event.GetInt("victim")), Stat_SavedFromSmoker, true);
+}
+
+// pounce_stopped: userid = rescuer
+public void Event_PounceStopped(Event event, const char[] name, bool dontBroadcast)
+{
+	CreditSave(GetClientOfUserId(event.GetInt("userid")), GetClientOfUserId(event.GetInt("victim")), Stat_SavedFromHunter, true);
+}
+
+// jockey_ride_end: userid = jockey, rescuer = survivor who ended the ride (if any)
+public void Event_JockeyRideEnd(Event event, const char[] name, bool dontBroadcast)
+{
+	int rescuer = GetClientOfUserId(event.GetInt("rescuer"));
+	if (rescuer > 0)
+	{
+		CreditSave(rescuer, GetClientOfUserId(event.GetInt("victim")), Stat_SavedFromJockey, true);
+	}
+}
+
+// charger_pummel_end / charger_carry_end: userid = charger, rescuer if any
+public void Event_ChargerEnd(Event event, const char[] name, bool dontBroadcast)
+{
+	int rescuer = GetClientOfUserId(event.GetInt("rescuer"));
+	if (rescuer > 0)
+	{
+		CreditSave(rescuer, GetClientOfUserId(event.GetInt("victim")), Stat_SavedFromCharger, true);
+	}
 }
 
 // =====================================================================
@@ -1460,6 +1876,7 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 	{
 		g_bChangedThisRound[i] = false;
 		g_iBiledBy[i] = 0;
+		g_iPinVictim[i] = 0;
 	}
 }
 
@@ -1557,6 +1974,63 @@ void FormatProgress(int client, int perk, char[] buffer, int maxlen)
 			FormatNumber(g_iReqThreshold[perk][level], next, sizeof(next));
 			Format(buffer, maxlen, "%s | %s %s / %s", buffer, g_sReqLabel[perk], cur, next);
 		}
+	}
+}
+
+// Survivor perk breakdown rows: perk, stat, label (in display order).
+static const KFPerk g_iBdPerk[] =
+{
+	Perk_Medic, Perk_Medic, Perk_Medic, Perk_Medic, Perk_Medic, Perk_Medic,
+	Perk_Medic, Perk_Medic, Perk_Medic, Perk_Medic, Perk_Medic, Perk_Medic,
+	Perk_Support, Perk_Support, Perk_Support, Perk_Support,
+	Perk_Commando, Perk_Commando, Perk_Commando, Perk_Commando, Perk_Commando, Perk_Commando, Perk_Commando, Perk_Commando,
+	Perk_Sharpshooter, Perk_Sharpshooter, Perk_Sharpshooter, Perk_Sharpshooter, Perk_Sharpshooter, Perk_Sharpshooter, Perk_Sharpshooter, Perk_Sharpshooter,
+	Perk_Berserker, Perk_Berserker,
+	Perk_Firebug, Perk_Firebug, Perk_Firebug, Perk_Firebug,
+	Perk_Demolitions, Perk_Demolitions, Perk_Demolitions, Perk_Demolitions,
+	Perk_Survivalist, Perk_Survivalist, Perk_Survivalist, Perk_Survivalist, Perk_Survivalist, Perk_Survivalist, Perk_Survivalist, Perk_Survivalist, Perk_Survivalist,
+	Perk_Gunslinger, Perk_Gunslinger, Perk_Gunslinger
+};
+static const int g_iBdStat[] =
+{
+	Stat_MedicHealHP, Stat_MedicDefibs, Stat_MedicPillsGiven, Stat_MedicAdrenGiven, Stat_MedicDefibGiven, Stat_MedicMedkitGiven,
+	Stat_SavedFromSmoker, Stat_SavedFromHunter, Stat_SavedFromJockey, Stat_SavedFromCharger, Stat_Revives, Stat_LedgeSaves,
+	Stat_DmgPumpShotgun, Stat_DmgShotgunChrome, Stat_DmgAutoShotgun, Stat_DmgShotgunSpas,
+	Stat_DmgSmg, Stat_DmgSmgSilenced, Stat_DmgSmgMp5, Stat_DmgRifle, Stat_DmgRifleAk47, Stat_DmgRifleDesert, Stat_DmgRifleSg552, Stat_DmgRifleM60,
+	Stat_HsKillsCommon, Stat_HsKillsSpecial, Stat_HsKillsWitch, Stat_HsKillsPistol, Stat_HsKillsSmg, Stat_HsKillsRifle, Stat_HsKillsShotgun, Stat_HsKillsSniper,
+	Stat_DmgMelee, Stat_DmgChainsaw,
+	Stat_FireInferno, Stat_FireFireworks, Stat_FireAfterburn, Stat_FireAmmo,
+	Stat_DemoPipeBomb, Stat_DemoLauncher, Stat_DemoBarrel, Stat_DemoAmmo,
+	Stat_KillsCommon, Stat_KillsSmoker, Stat_KillsBoomer, Stat_KillsHunter, Stat_KillsSpitter, Stat_KillsJockey, Stat_KillsCharger, Stat_KillsTank, Stat_KillsWitch,
+	Stat_DmgPistol, Stat_DmgDualPistols, Stat_DmgPistolMagnum
+};
+static const char g_sBdLabel[][] =
+{
+	"healed", "defibs", "pills given", "adren given", "defibs given", "medkits given",
+	"saved: smoker", "hunter", "jockey", "charger", "revives", "ledge",
+	"pump", "chrome", "auto", "spas",
+	"smg", "silenced", "mp5", "m16", "ak47", "scar", "sg552", "m60",
+	"common", "special", "witch", "| pistol", "smg", "rifle", "shotgun", "sniper",
+	"melee", "chainsaw",
+	"inferno", "fireworks", "afterburn", "ammo",
+	"pipe bomb", "launcher", "barrels", "ammo",
+	"common", "smoker", "boomer", "hunter", "spitter", "jockey", "charger", "tank", "witch",
+	"pistol", "dual", "magnum"
+};
+
+// "pump 1,234, chrome 56, ..." for a survivor perk
+void FormatSurvivorBreakdown(int client, int perk, char[] buffer, int maxlen)
+{
+	buffer[0] = '\0';
+	char value[16];
+	for (int i = 0; i < sizeof(g_iBdStat); i++)
+	{
+		if (g_iBdPerk[i] != view_as<KFPerk>(perk))
+		{
+			continue;
+		}
+		FormatNumber(g_iNamedStat[client][g_iBdStat[i]], value, sizeof(value));
+		Format(buffer, maxlen, "%s%s%s %s", buffer, buffer[0] != '\0' ? ", " : "", g_sBdLabel[i], value);
 	}
 }
 
@@ -1666,12 +2140,14 @@ public Action Cmd_PerkStats(int client, int args)
 		return Plugin_Handled;
 	}
 
-	char progress[96], breakdown[128];
+	char progress[96], breakdown[256];
 	ReplyToCommand(client, "[KF] Survivor perks for %N (selected: %s)", target, g_sPerkName[g_iSelected[target]]);
 	for (int p = 0; p < SURVIVOR_PERK_COUNT; p++)
 	{
 		FormatProgress(target, p, progress, sizeof(progress));
+		FormatSurvivorBreakdown(target, p, breakdown, sizeof(breakdown));
 		ReplyToCommand(client, "  %s: level %d  [%s]", g_sPerkName[p], g_iLevel[target][p], progress);
+		ReplyToCommand(client, "      %s", breakdown);
 	}
 
 	ReplyToCommand(client, "[KF] Infected perks for %N", target);
@@ -1710,12 +2186,48 @@ public Action Cmd_KFStats(int client, int args)
 		return Plugin_Handled;
 	}
 
-	char value[16];
+	// Section headers, keyed by the first stat of each group (enum order).
+	static const int groupStart[] =
+	{
+		Stat_SmokerTongue, Stat_KillsCommon, Stat_GunslingerHeadshots, Stat_MedicSaves, Stat_MedicHealHP,
+		Stat_DmgPumpShotgun, Stat_FireInferno, Stat_DemoPipeBomb, Stat_DmgToCommon, Stat_HsKillsCommon
+	};
+	static const char groupName[][] =
+	{
+		"Infected", "Kills", "Gunslinger", "Saves", "Medic",
+		"Weapon damage", "Fire damage", "Explosive damage", "Damage by victim", "Headshot kills"
+	};
+
+	char value[16], line[256];
+	int perLine = 0, group = 0;
+	line[0] = '\0';
 	ReplyToCommand(client, "[KF] Statistics for %N", target);
 	for (int s = 0; s < STAT_COUNT; s++)
 	{
+		if (group < sizeof(groupStart) && s == groupStart[group])
+		{
+			if (line[0] != '\0')
+			{
+				ReplyToCommand(client, "    %s", line);
+				line[0] = '\0';
+				perLine = 0;
+			}
+			ReplyToCommand(client, "  -- %s --", groupName[group]);
+			group++;
+		}
+
 		FormatNumber(g_iNamedStat[target][s], value, sizeof(value));
-		ReplyToCommand(client, "  %s: %s", g_sStatNames[s], value);
+		Format(line, sizeof(line), "%s%s%s: %s", line, perLine > 0 ? ", " : "", g_sStatNames[s], value);
+		if (++perLine == 4)
+		{
+			ReplyToCommand(client, "    %s", line);
+			line[0] = '\0';
+			perLine = 0;
+		}
+	}
+	if (line[0] != '\0')
+	{
+		ReplyToCommand(client, "    %s", line);
 	}
 	return Plugin_Handled;
 }

@@ -29,12 +29,12 @@ There are no automated tests. Verify in game with `kf_debug 1`, which prints eve
 
 All logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API (the `KFPerk` enum, natives, forwards) is in `scripting/include/l4d2_kf_perks.inc`. Level thresholds and Medic point values are in `configs/kf_perks.cfg`.
 
-**Perk indices:** 0–6 are survivor perks (`SURVIVOR_PERK_COUNT`) and 7–13 are infected perks (`FIRST_INFECTED_PERK`, Smoker..Tank). They are plain `int`s internally (`PERK_COUNT`). Order must match the `KFPerk` enum, the `g_sPerkKeys`/`g_sDefaultNames`/`g_iDefaultThresholds` arrays, and the `perk` column stored in the database. Never reorder them, because that would corrupt saved progress. Use `view_as<int>(Perk_X)` to convert.
+**Perk indices:** 0–8 are survivor perks (`SURVIVOR_PERK_COUNT`, Medic..Demolitions, Survivalist, Gunslinger) and 9–15 are infected perks (`FIRST_INFECTED_PERK`, Smoker..Tank). They are plain `int`s internally (`PERK_COUNT`). Order must match the `KFPerk` enum, the `g_sPerkKeys`/`g_sDefaultNames`/`g_iDefaultThresholds` arrays, and the `perk` column stored in the database. Reordering changes what saved rows mean. v2.1 reordered them without a migration, because no real progress existed yet. Use `view_as<int>(Perk_X)` to convert.
 
 **Progress model (KF1-style):** every perk accumulates its own raw stat all the time, whichever perk is selected. The level is derived as the number of thresholds that stat has reached. All gains go through `AddStat()`, which applies `kf_xp_multiplier` and carries fractional leftovers, then `UpdateLevel()`, which handles the chat announcement, sound and `KF_OnPerkLevelUp` forward. Only loaded human players earn progress: survivors via `IsEarningSurvivor`, and infected via `IsEarningInfected`, which doesn't require being alive.
 
 **XP sources:**
-- **Damage perks** (Support, Commando, Berserker, Firebug, Demolitions):
+- **Damage perks** (Support, Commando, Berserker, Firebug, Demolitions, Gunslinger):
   - SDKHooks `OnTakeDamageAlive` pre/post are attached to clients and to `infected`/`witch` entities.
   - The pre hook records health. The post hook credits only the health actually removed, so overkill doesn't count.
   - `ClassifyDamage()` picks the perk, in priority order:
@@ -42,9 +42,19 @@ All logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API (t
     2. Non-weapon blast (pipe bomb, grenade launcher, propane/oxygen) → Demolitions.
     3. Incendiary/explosive upgraded ammo → Firebug/Demolitions. Detected by `GetUpgradedShotBits()`, using state cached in the `weapon_fire` event so the last upgraded round still counts.
     4. The weapon classname, through the `g_hWeaponPerk` StringMap.
-  - Sniper/pistol entries in that map exist only so upgraded ammo is detected on them. They give no damage XP.
-- **Sharpshooter:** headshot kills with snipers/pistols, from the `player_death` event (special infected and witches) and `infected_death` (commons). Witches are excluded from `infected_death` so they aren't counted twice.
-- **Medic:** from the `heal_success` (self-heals excluded), `defibrillator_used` and `weapon_given` events.
+  - Pistol, dual-pistol and magnum damage → Gunslinger.
+  - Sniper entries in that map exist only so upgraded ammo is detected on them. They give no damage XP.
+  - `ClassifyDamage` also returns a breakdown named stat for the hit: per weapon (`dmg_*`), fire source (`fire_*`) or explosive source (`demo_*`).
+  - The post hook also adds `dmg_to_common/special/witch/tank`.
+- **Sharpshooter:** headshot kills with any gun (`g_hGunClass` / `GetGunClassById`). It comes from `player_death` (special infected and witches) and `infected_death` (commons). Witches are excluded from `infected_death` so they aren't counted twice. Breakdown: `hs_kills_*` by victim and by gun class.
+- **Survivalist:** every kill, through the same two events. Each kill adds one `kills_*` named stat (common, each SI class, witch) and +1 to the perk.
+- **Gunslinger:** damage as above. Its second requirement, `gunslinger_headshots`, counts every head hit (`OnTraceAttack`, hitgroup 1) with any pistol. It's KF2-style, so the hit doesn't need to kill.
+- **Medic:**
+  - Points come from the `heal_success` (self-heals excluded), `defibrillator_used` and `weapon_given` events. Each source also has a named stat.
+  - Its second requirement, `medic_saves`, adds together pin saves (`saved_from_*`), `revives` and `ledge_saves`:
+    - Sources: `tongue_pull_stopped`/`choke_stopped`, `pounce_stopped`, `jockey_ride_end`/`charger_*_end` (`rescuer` field), and `revive_success`.
+    - A survivor who kills an SI while it is pinning a teammate also gets a save. The pin is cached in the pre-damage hook (`g_iPinVictim`).
+    - `CreditSave` ignores a second credit for the same rescued survivor within 0.5 s.
 
 **Infected perks:**
 - The perk is the player's class (`m_zombieClass` → `ZombieClassToPerk`). It can't be selected, and the infected `!perk` menu is read-only.
@@ -57,6 +67,7 @@ All logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API (t
   - Bile-assist damage = common infected hitting a survivor in `g_iBiledBy`.
   - `boomer_boomed` counts survivors boomed via `player_now_it`, once per coat of bile.
   - It is the Boomer's **second requirement** (`g_iReqStat`/`levels_boomed`). `CalcPerkLevel` = min(main level, requirement level).
+- Second requirements are set up with `SetupReq()` in `LoadPerkConfig`: Boomer `levels_boomed`, Medic `levels_saves`, Gunslinger `levels_headshots`.
 
 **Named stats:** stored in `kf_stats` by **name**, so their enum order is free. Add new stats by appending to the enum and to `g_sStatNames`. Unlike perk indices, they need no migration.
 
@@ -77,3 +88,6 @@ All logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API (t
 - Whether tank rock and hittable damage credit the Tank as attacker, and whether acid credits the Spitter after death.
 - Whether `player_now_it` fires again on a re-bile, and its `attacker` for boomer explosions.
 - Common infected damage in versus (`cvarlist z_attack`) and SI claw values (`cvarlist pz_claw`).
+- Pin-save events: `rescuer` on `jockey_ride_end`/`charger_carry_end`/`charger_pummel_end`, and the rescuer in `pounce_stopped` and `tongue_pull_stopped`. Each rescue must count exactly once.
+- `m_isDualWielding` on dual pistols, and whether TraceAttack reports hitgroup 1 on common infected.
+- `infected_death` `weapon_id` for each gun (headshot gun class), and whether incendiary bullets arrive as DMG_BURN (`fire_ammo_dmg`) or through the upgraded-ammo path.

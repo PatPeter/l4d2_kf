@@ -16,8 +16,10 @@ enum KFPerk
 	Perk_Berserker,
 	Perk_Firebug,
 	Perk_Demolitions,
+	Perk_Survivalist,	// kills of commons, each special infected and witches
+	Perk_Gunslinger,	// pistol/dual pistol/magnum damage + headshot hits
 	// Infected perks: the perk is the class the player spawned as.
-	// Append only; never reorder (indices are stored in the database).
+	// Indices are stored in the database.
 	Perk_Smoker,
 	Perk_Boomer,
 	Perk_Hunter,
@@ -46,7 +48,7 @@ forward void KF_OnPerkLevelUp(int client, KFPerk perk, int newLevel);
 forward void KF_OnPerkSelected(int client, KFPerk perk);
 
 /**
- * Gets the client's selected survivor perk (Medic..Demolitions).
+ * Gets the client's selected survivor perk (Medic..Gunslinger).
  *
  * @return              Selected perk, or Perk_None if the data hasn't loaded.
  */
@@ -58,7 +60,7 @@ native KFPerk KF_GetClientPerk(int client);
 native int KF_GetPerkLevel(int client, KFPerk perk);
 
 /**
- * Gets the client's raw progress stat in a perk (damage, heal points, headshot kills...).
+ * Gets the client's raw progress stat in a perk (damage, heal points, headshot kills, kills...).
  */
 native int KF_GetPerkStat(int client, KFPerk perk);
 
@@ -87,8 +89,8 @@ native KFPerk KF_GetInfectedPerk(int client);
 native int KF_GetBoomedCount(int client);
 
 /**
- * Gets a named statistic, e.g. "hunter_pounce_dmg", "hunter_claw_dmg", "tank_rock_dmg",
- * "boomer_boomed". Unknown names return 0.
+ * Gets a named statistic, e.g. "hunter_pounce_dmg", "tank_rock_dmg", "boomer_boomed",
+ * "kills_common", "medic_saves", "gunslinger_headshots", "dmg_rifle_ak47". Unknown names return 0.
  */
 native int KF_GetStat(int client, const char[] name);
 
