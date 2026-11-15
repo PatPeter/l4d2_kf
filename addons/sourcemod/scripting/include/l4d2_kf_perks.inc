@@ -16,6 +16,15 @@ enum KFPerk
 	Perk_Berserker,
 	Perk_Firebug,
 	Perk_Demolitions,
+	// Infected perks: the perk is the class the player spawned as.
+	// Append only; never reorder (indices are stored in the database).
+	Perk_Smoker,
+	Perk_Boomer,
+	Perk_Hunter,
+	Perk_Spitter,
+	Perk_Jockey,
+	Perk_Charger,
+	Perk_Tank,
 	Perk_Count
 };
 
@@ -37,7 +46,7 @@ forward void KF_OnPerkLevelUp(int client, KFPerk perk, int newLevel);
 forward void KF_OnPerkSelected(int client, KFPerk perk);
 
 /**
- * Gets the client's selected perk.
+ * Gets the client's selected survivor perk (Medic..Demolitions).
  *
  * @return              Selected perk, or Perk_None if the data hasn't loaded.
  */
@@ -65,6 +74,31 @@ native bool KF_AddPerkStat(int client, KFPerk perk, int amount);
  */
 native bool KF_IsClientLoaded(int client);
 
+/**
+ * Gets the infected perk for the client's current class.
+ *
+ * @return              Perk_Smoker..Perk_Tank, or Perk_None if not on the infected team.
+ */
+native KFPerk KF_GetInfectedPerk(int client);
+
+/**
+ * Gets how many survivors the client has boomed (the Boomer perk's second requirement).
+ */
+native int KF_GetBoomedCount(int client);
+
+/**
+ * Gets a named statistic, e.g. "hunter_pounce_dmg", "hunter_claw_dmg", "tank_rock_dmg",
+ * "boomer_boomed". Unknown names return 0.
+ */
+native int KF_GetStat(int client, const char[] name);
+
+/**
+ * Adds to a named statistic (never multiplied). Does not add perk progress.
+ *
+ * @return              True if the stat exists and the client is loaded.
+ */
+native bool KF_AddStat(int client, const char[] name, int amount);
+
 public SharedPlugin __pl_l4d2_kf_perks =
 {
 	name = "l4d2_kf_perks",
@@ -84,5 +118,9 @@ public void __pl_l4d2_kf_perks_SetNTVOptional()
 	MarkNativeAsOptional("KF_GetPerkStat");
 	MarkNativeAsOptional("KF_AddPerkStat");
 	MarkNativeAsOptional("KF_IsClientLoaded");
+	MarkNativeAsOptional("KF_GetInfectedPerk");
+	MarkNativeAsOptional("KF_GetBoomedCount");
+	MarkNativeAsOptional("KF_GetStat");
+	MarkNativeAsOptional("KF_AddStat");
 }
 #endif
