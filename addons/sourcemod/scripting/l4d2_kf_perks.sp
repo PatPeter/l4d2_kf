@@ -362,6 +362,7 @@ ConVar g_cvSaveInterval;
 ConVar g_cvChangeAnytime;
 ConVar g_cvLevelUpSound;
 ConVar g_cvDebug;
+ConVar g_cvAnnounce;
 
 GlobalForward g_fwdLevelUp;
 GlobalForward g_fwdSelected;
@@ -411,6 +412,7 @@ public void OnPluginStart()
 	g_cvChangeAnytime = CreateConVar("kf_perk_change_anytime", "0", "1 = change perk at any time. 0 = free in the start area, then once per round.", _, true, 0.0, true, 1.0);
 	g_cvLevelUpSound = CreateConVar("kf_levelup_sound", "ui/littlereward.wav", "Sound played to a player on level up (empty = none).");
 	g_cvDebug = CreateConVar("kf_debug", "0", "Print every XP gain to the earning player's console.", _, true, 0.0, true, 1.0);
+	g_cvAnnounce = CreateConVar("kf_announce", "0", "1 = tell players their perk and the !perk command when their progress loads.", _, true, 0.0, true, 1.0);
 	AutoExecConfig(true, "l4d2_kf_perks");
 
 	g_fwdLevelUp = new GlobalForward("KF_OnPerkLevelUp", ET_Ignore, Param_Cell, Param_Cell, Param_Cell);
@@ -2470,9 +2472,12 @@ public void OnClientLoaded(Database db, any userid, int numQueries, DBResultSet[
 	Call_PushCell(g_iSelected[client]);
 	Call_Finish();
 
-	int sel = g_iSelected[client];
-	PrintToChat(client, "%s Perk: \x05%s\x01 level \x04%d\x01. Type \x05!perk\x01 to view or change perks.",
-		CHAT_TAG, g_sPerkName[sel], g_iLevel[client][sel]);
+	if (g_cvAnnounce.BoolValue)
+	{
+		int sel = g_iSelected[client];
+		PrintToChat(client, "%s Perk: \x05%s\x01 level \x04%d\x01. Type \x05!perk\x01 to view or change perks.",
+			CHAT_TAG, g_sPerkName[sel], g_iLevel[client][sel]);
+	}
 }
 
 void SaveClient(int client)
