@@ -7,7 +7,7 @@
  *   Field Medic        HP healed on teammates, defibs, passing pills/adrenaline,
  *                      AND saves (freeing pinned teammates + revives + ledge saves)
  *   Support Specialist damage with shotguns
- *   Commando           damage with SMGs/rifles
+ *   Commando           damage with SMGs/rifles, AND witch kills with them
  *   Sharpshooter       headshot KILLS with any gun
  *   Berserker          damage with melee weapons/chainsaw
  *   Firebug            fire damage (molotov, gas can, fireworks, incendiary ammo)
@@ -48,7 +48,7 @@
 #include <sdkhooks>
 #include <l4d2_kf_perks>
 
-#define PLUGIN_VERSION		"2.1"
+#define PLUGIN_VERSION		"2.2"
 
 #define PERK_COUNT			16
 #define SURVIVOR_PERK_COUNT	9
@@ -175,6 +175,9 @@ enum
 	Stat_KillsTank,
 	Stat_KillsWitch,
 
+	// Commando: second requirement
+	Stat_CommandoWitchKills,
+
 	// Gunslinger: second requirement
 	Stat_GunslingerHeadshots,
 
@@ -258,6 +261,8 @@ static const char g_sStatNames[STAT_COUNT][] =
 	"kills_common", "kills_smoker", "kills_boomer", "kills_hunter", "kills_spitter",
 	"kills_jockey", "kills_charger", "kills_tank", "kills_witch",
 
+	"commando_witch_kills",
+
 	"gunslinger_headshots",
 
 	"medic_saves", "saved_from_smoker", "saved_from_hunter", "saved_from_jockey", "saved_from_charger",
@@ -296,6 +301,7 @@ static const char g_sInfAltLabel[7][] =  { "claw", "claw", "claw", "claw", "claw
 static const int g_iDefaultBoomedThresholds[6] = { 200, 750, 4000, 12000, 25000, 100000 };	// Boomer: survivors boomed (KF1 Medic ladder)
 static const int g_iDefaultSavesThresholds[6] = { 20, 100, 500, 1500, 3000, 5000 };			// Medic: pin saves + revives + ledge saves
 static const int g_iDefaultHeadshotThresholds[6] = { 30, 100, 700, 2500, 5500, 8500 };		// Gunslinger: headshot hits
+static const int g_iDefaultWitchThresholds[6] = { 3, 10, 35, 120, 240, 360 };				// Commando: witch kills with SMGs/rifles (KF1 Stalkers / 10)
 
 // ---- Config ----
 char g_sPerkName[PERK_COUNT][64];
@@ -639,6 +645,7 @@ void LoadPerkConfig()
 	// Perks where every level also needs a second named stat.
 	SetupReq(Perk_Boomer, Stat_BoomerBoomed, "levels_boomed", "boomed", g_iDefaultBoomedThresholds);
 	SetupReq(Perk_Medic, Stat_MedicSaves, "levels_saves", "saves", g_iDefaultSavesThresholds);
+	SetupReq(Perk_Commando, Stat_CommandoWitchKills, "levels_witches", "witches", g_iDefaultWitchThresholds);
 	SetupReq(Perk_Gunslinger, Stat_GunslingerHeadshots, "levels_headshots", "headshots", g_iDefaultHeadshotThresholds);
 
 	char path[PLATFORM_MAX_PATH];
@@ -1684,11 +1691,24 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 
 	CreditKill(attacker, killStat);
 
+	char weapon[64];
+	event.GetString("weapon", weapon, sizeof(weapon));
+	int gun = GetGunClass(weapon);
+
+	// Commando: witch kills with SMGs/rifles (KF1's Stalker kills).
+	if (killStat == Stat_KillsWitch && (gun == GUN_SMG || gun == GUN_RIFLE))
+	{
+		AddNamedStat(attacker, Stat_CommandoWitchKills, 1);
+		if (g_cvDebug.BoolValue)
+		{
+			PrintToConsole(attacker, "[KF] witch killed with %s (commando_witch_kills %d)",
+				weapon, g_iNamedStat[attacker][Stat_CommandoWitchKills]);
+		}
+	}
+
 	if (event.GetBool("headshot"))
 	{
-		char weapon[64];
-		event.GetString("weapon", weapon, sizeof(weapon));
-		CreditHeadshotKill(attacker, hsStat, GetGunClass(weapon));
+		CreditHeadshotKill(attacker, hsStat, gun);
 	}
 }
 
@@ -2191,12 +2211,12 @@ public Action Cmd_KFStats(int client, int args)
 	// Section headers, keyed by the first stat of each group (enum order).
 	static const int groupStart[] =
 	{
-		Stat_SmokerTongue, Stat_KillsCommon, Stat_GunslingerHeadshots, Stat_MedicSaves, Stat_MedicHealHP,
+		Stat_SmokerTongue, Stat_KillsCommon, Stat_CommandoWitchKills, Stat_GunslingerHeadshots, Stat_MedicSaves, Stat_MedicHealHP,
 		Stat_DmgPumpShotgun, Stat_FireInferno, Stat_DemoPipeBomb, Stat_DmgToCommon, Stat_HsKillsCommon
 	};
 	static const char groupName[][] =
 	{
-		"Infected", "Kills", "Gunslinger", "Saves", "Medic",
+		"Infected", "Kills", "Commando", "Gunslinger", "Saves", "Medic",
 		"Weapon damage", "Fire damage", "Explosive damage", "Damage by victim", "Headshot kills"
 	};
 

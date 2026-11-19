@@ -48,6 +48,7 @@ All logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API (t
   - The post hook also adds `dmg_to_common/special/witch/tank`.
 - **Sharpshooter:** headshot kills with any gun (`g_hGunClass` / `GetGunClassById`). It comes from `player_death` (special infected and witches) and `infected_death` (commons). Witches are excluded from `infected_death` so they aren't counted twice. Breakdown: `hs_kills_*` by victim and by gun class.
 - **Survivalist:** every kill, through the same two events. Each kill adds one `kills_*` named stat (common, each SI class, witch) and +1 to the perk.
+- **Commando:** damage as above. Its second requirement, `commando_witch_kills`, counts witches killed (killing blow, from `player_death`) with an SMG or rifle, including the M60. It replaces KF1's Stalker kills, and the default ladder is KF1's divided by 10.
 - **Gunslinger:** damage as above. Its second requirement, `gunslinger_headshots`, counts every head hit (`OnTraceAttack`, hitgroup 1) with any pistol. It's KF2-style, so the hit doesn't need to kill.
 - **Medic:**
   - Points come from the `heal_success` (self-heals excluded), `defibrillator_used` and `weapon_given` events. Each source also has a named stat.
@@ -67,7 +68,7 @@ All logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API (t
   - Bile-assist damage = common infected hitting a survivor in `g_iBiledBy`.
   - `boomer_boomed` counts survivors boomed via `player_now_it`, once per coat of bile.
   - It is the Boomer's **second requirement** (`g_iReqStat`/`levels_boomed`). `CalcPerkLevel` = min(main level, requirement level).
-- Second requirements are set up with `SetupReq()` in `LoadPerkConfig`: Boomer `levels_boomed`, Medic `levels_saves`, Gunslinger `levels_headshots`.
+- Second requirements are set up with `SetupReq()` in `LoadPerkConfig`: Boomer `levels_boomed`, Medic `levels_saves`, Commando `levels_witches`, Gunslinger `levels_headshots`.
 
 **Named stats:** stored in `kf_stats` by **name**, so their enum order is free. Add new stats by appending to the enum and to `g_sStatNames`. Unlike perk indices, they need no migration.
 
@@ -90,4 +91,5 @@ All logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API (t
 - Common infected damage in versus (`cvarlist z_attack`) and SI claw values (`cvarlist pz_claw`).
 - Pin-save events: `rescuer` on `jockey_ride_end`/`charger_carry_end`/`charger_pummel_end`, and the rescuer in `pounce_stopped` and `tongue_pull_stopped`. Each rescue must count exactly once.
 - `m_isDualWielding` on dual pistols, and whether TraceAttack reports hitgroup 1 on common infected.
+- The `weapon` string in `player_death` for a witch kill (Commando `commando_witch_kills` needs it to resolve to an SMG/rifle).
 - `infected_death` `weapon_id` for each gun (headshot gun class), and whether incendiary bullets arrive as DMG_BURN (`fire_ammo_dmg`) or through the upgraded-ammo path.
