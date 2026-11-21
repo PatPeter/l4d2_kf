@@ -9,8 +9,8 @@
  * - The loadout is given once per life: on player_spawn, or when the player's
  *   progress finishes loading if that happens after they spawned.
  * - It only fills empty slots, so weapons a survivor brought through a map
- *   transition are never replaced. The exception is the Berserker machete, which
- *   replaces a single default pistol.
+ *   transition are never replaced. The exceptions are the Berserker machete and
+ *   the Gunslinger dual pistols, which replace a single default pistol.
  * - Changing perk before leaving the start area swaps the loadout: items this
  *   plugin gave (and still held) are removed and the new perk's are given.
  *   A change after that takes effect on the next spawn.
@@ -30,6 +30,7 @@
 
 #define LF_REPLACE_PISTOL	(1 << 0)	// replace a single default pistol in the slot
 #define LF_INCENDIARY		(1 << 1)	// load the weapon with incendiary ammo
+#define LF_GIVE_TWICE		(1 << 2)	// give the item twice (two pistols = dual pistols)
 
 #define UPGRADE_INCENDIARY	(1 << 0)
 
@@ -51,6 +52,7 @@ LoadoutEntry g_Loadout[] =
 	{ Perk_Commando,  5, 0, "smg_silenced",   0 },
 	{ Perk_Berserker, 5, 1, "machete",        LF_REPLACE_PISTOL },
 	{ Perk_Firebug,   5, 0, "smg",            LF_INCENDIARY },
+	{ Perk_Gunslinger,5, 1, "pistol",         LF_REPLACE_PISTOL | LF_GIVE_TWICE },
 };
 
 ConVar g_cvEnabled;
@@ -258,6 +260,10 @@ void GiveEntry(int client, int index)
 	}
 
 	CheatCommand(client, "give", g_Loadout[index].item);
+	if (g_Loadout[index].flags & LF_GIVE_TWICE)
+	{
+		CheatCommand(client, "give", g_Loadout[index].item);
+	}
 
 	int weapon = GetPlayerWeaponSlot(client, slot);
 	if (weapon == -1)
