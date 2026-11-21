@@ -10,7 +10,7 @@
  *   progress finishes loading if that happens after they spawned.
  * - It only fills empty slots, so weapons a survivor brought through a map
  *   transition are never replaced. The exceptions are the Berserker machete and
- *   the Gunslinger dual pistols, which replace a single default pistol.
+ *   the Sharpshooter/Gunslinger dual pistols, which replace a single default pistol.
  * - Changing perk before leaving the start area swaps the loadout: items this
  *   plugin gave (and still held) are removed and the new perk's are given.
  *   A change after that takes effect on the next spawn.
@@ -55,6 +55,7 @@ LoadoutEntry g_Loadout[] =
 	{ Perk_Berserker, 5, 1, "machete",        LF_REPLACE_PISTOL },
 	{ Perk_Firebug,   5, 0, "smg",            LF_INCENDIARY },
 	{ Perk_Demolitions,5, 0, "pumpshotgun",   LF_EXPLOSIVE },
+	{ Perk_Sharpshooter,5, 1, "pistol",       LF_REPLACE_PISTOL | LF_GIVE_TWICE },
 	{ Perk_Gunslinger,5, 1, "pistol",         LF_REPLACE_PISTOL | LF_GIVE_TWICE },
 };
 
