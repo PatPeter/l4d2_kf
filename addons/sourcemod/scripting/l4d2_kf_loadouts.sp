@@ -31,8 +31,10 @@
 #define LF_REPLACE_PISTOL	(1 << 0)	// replace a single default pistol in the slot
 #define LF_INCENDIARY		(1 << 1)	// load the weapon with incendiary ammo
 #define LF_GIVE_TWICE		(1 << 2)	// give the item twice (two pistols = dual pistols)
+#define LF_EXPLOSIVE		(1 << 3)	// load the weapon with explosive ammo
 
 #define UPGRADE_INCENDIARY	(1 << 0)
+#define UPGRADE_EXPLOSIVE	(1 << 1)
 
 enum struct LoadoutEntry
 {
@@ -52,6 +54,7 @@ LoadoutEntry g_Loadout[] =
 	{ Perk_Commando,  5, 0, "smg_silenced",   0 },
 	{ Perk_Berserker, 5, 1, "machete",        LF_REPLACE_PISTOL },
 	{ Perk_Firebug,   5, 0, "smg",            LF_INCENDIARY },
+	{ Perk_Demolitions,5, 0, "pumpshotgun",   LF_EXPLOSIVE },
 	{ Perk_Gunslinger,5, 1, "pistol",         LF_REPLACE_PISTOL | LF_GIVE_TWICE },
 };
 
@@ -280,15 +283,18 @@ void GiveEntry(int client, int index)
 
 	g_iGrantedRef[client][slot] = EntIndexToEntRef(weapon);
 
-	if (g_Loadout[index].flags & LF_INCENDIARY)
+	int upgrade = (g_Loadout[index].flags & LF_INCENDIARY) ? UPGRADE_INCENDIARY
+		: (g_Loadout[index].flags & LF_EXPLOSIVE) ? UPGRADE_EXPLOSIVE : 0;
+	if (upgrade != 0)
 	{
+		// Like picking up an ammo upgrade: one full magazine of special rounds.
 		int clip = GetEntProp(weapon, Prop_Send, "m_iClip1");
-		SetEntProp(weapon, Prop_Send, "m_upgradeBitVec", GetEntProp(weapon, Prop_Send, "m_upgradeBitVec") | UPGRADE_INCENDIARY);
-		SetEntProp(weapon, Prop_Send, "m_nUpgradedPrimaryAmmoLoaded", clip > 0 ? clip : 50);
+		SetEntProp(weapon, Prop_Send, "m_upgradeBitVec", GetEntProp(weapon, Prop_Send, "m_upgradeBitVec") | upgrade);
+		SetEntProp(weapon, Prop_Send, "m_nUpgradedPrimaryAmmoLoaded", clip > 0 ? clip : 1);
 	}
 
 	DebugPrint(client, "gave %s (slot %d)%s", g_Loadout[index].item, slot,
-		(g_Loadout[index].flags & LF_INCENDIARY) ? " with incendiary ammo" : "");
+		upgrade == UPGRADE_INCENDIARY ? " with incendiary ammo" : upgrade == UPGRADE_EXPLOSIVE ? " with explosive ammo" : "");
 }
 
 // Removes the items this plugin gave that the player still holds.
