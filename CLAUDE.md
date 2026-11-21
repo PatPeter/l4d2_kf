@@ -27,7 +27,7 @@ There are no automated tests. Verify in game with `kf_debug 1`, which prints eve
 
 ## Architecture
 
-All logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API (the `KFPerk` enum, natives, forwards) is in `scripting/include/l4d2_kf_perks.inc`. Level thresholds and Medic point values are in `configs/kf_perks.cfg`.
+All XP logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API (the `KFPerk` enum, natives, forwards) is in `scripting/include/l4d2_kf_perks.inc`. Level thresholds and Medic point values are in `configs/kf_perks.cfg`.
 
 **Perk indices:** 0–8 are survivor perks (`SURVIVOR_PERK_COUNT`, Medic..Demolitions, Survivalist, Gunslinger) and 9–15 are infected perks (`FIRST_INFECTED_PERK`, Smoker..Tank). They are plain `int`s internally (`PERK_COUNT`). Order must match the `KFPerk` enum, the `g_sPerkKeys`/`g_sDefaultNames`/`g_iDefaultThresholds` arrays, and the `perk` column stored in the database. Reordering changes what saved rows mean. v2.1 reordered them without a migration, because no real progress existed yet. Use `view_as<int>(Perk_X)` to convert.
 
@@ -79,6 +79,8 @@ All logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API (t
 - Loading is a threaded transaction keyed by userid, so a late callback can't land on a different player.
 - Saves write only players whose data changed (`g_bDirty`). They happen on disconnect, `round_end`, `map_transition`, `OnMapEnd` and a repeating timer.
 
+**Spawn loadouts (`l4d2_kf_loadouts.sp`):** a separate plugin that only uses the natives/forwards. The `g_Loadout` table maps perk + minimum level + slot to a `give` item (highest qualifying minLevel per slot wins). Level 5+: Medic pills, Support chrome shotgun, Commando silenced SMG, Berserker machete (replaces a single default pistol), Firebug SMG with incendiary ammo. Given once per life (`player_spawn` + 1 s, or on `KF_OnPerkSelected` if progress loads later), only into empty slots. A perk change before leaving the start area removes the items it gave and grants the new perk's. `kf_loadouts_enabled` toggles it; `kf_debug 1` logs grants.
+
 **Perk selection:** free until `player_left_start_area`, then one change per round, unless `kf_perk_change_anytime 1`.
 
 **Items to verify in game:**
@@ -92,4 +94,5 @@ All logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API (t
 - Pin-save events: `rescuer` on `jockey_ride_end`/`charger_carry_end`/`charger_pummel_end`, and the rescuer in `pounce_stopped` and `tongue_pull_stopped`. Each rescue must count exactly once.
 - `m_isDualWielding` on dual pistols, and whether TraceAttack reports hitgroup 1 on common infected.
 - The `weapon` string in `player_death` for a witch kill (Commando `commando_witch_kills` needs it to resolve to an SMG/rifle).
+- Loadouts: the machete on maps whose mission file doesn't list it (should fall back to the pistol and log), incendiary ammo on the Firebug SMG, and that the given guns have reserve ammo.
 - `infected_death` `weapon_id` for each gun (headshot gun class), and whether incendiary bullets arrive as DMG_BURN (`fire_ammo_dmg`) or through the upgraded-ammo path.

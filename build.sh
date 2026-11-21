@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compile l4d2_kf_perks and push it to the L4D2 server.
+# Compile l4d2_kf_perks (and its add-on plugins) and push them to the L4D2 server.
 #
 # Usage: ./build.sh [--no-push] [--force-config]
 #   --no-push       Only compile into addons/sourcemod/plugins/.
@@ -11,6 +11,7 @@
 set -euo pipefail
 
 PLUGIN="l4d2_kf_perks"
+PLUGINS=("l4d2_kf_perks" "l4d2_kf_loadouts")
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_SM="$PROJECT_DIR/addons/sourcemod"
 SERVER_SM="${SERVER_SM:-$HOME/left4dead2/left4dead2/addons/sourcemod}"
@@ -37,21 +38,25 @@ fi
 
 # --- Compile ---
 mkdir -p "$PROJECT_SM/plugins"
-OUT="$PROJECT_SM/plugins/$PLUGIN.smx"
 echo "==> Compiling with $(basename "$SPCOMP")"
-LOG="$("$SPCOMP" "$PROJECT_SM/scripting/$PLUGIN.sp" \
-	-i"$PROJECT_SM/scripting/include" \
-	-i"$SERVER_SM/scripting/include" \
-	-o"$OUT" 2>&1)" || { echo "$LOG" >&2; echo "==> Compile FAILED" >&2; exit 1; }
-echo "$LOG" | grep -iE "warning|error" || true
-echo "==> Built $OUT"
+for P in "${PLUGINS[@]}"; do
+	OUT="$PROJECT_SM/plugins/$P.smx"
+	LOG="$("$SPCOMP" "$PROJECT_SM/scripting/$P.sp" \
+		-i"$PROJECT_SM/scripting/include" \
+		-i"$SERVER_SM/scripting/include" \
+		-o"$OUT" 2>&1)" || { echo "$LOG" >&2; echo "==> Compile of $P FAILED" >&2; exit 1; }
+	echo "$LOG" | grep -iE "warning|error" || true
+	echo "==> Built $OUT"
+done
 
 [[ "$PUSH" -eq 1 ]] || exit 0
 
 # --- Push ---
 echo "==> Pushing to $SERVER_SM"
-install -m 644 "$OUT" "$SERVER_SM/plugins/$PLUGIN.smx"
-echo "    plugins/$PLUGIN.smx"
+for P in "${PLUGINS[@]}"; do
+	install -m 644 "$PROJECT_SM/plugins/$P.smx" "$SERVER_SM/plugins/$P.smx"
+	echo "    plugins/$P.smx"
+done
 
 install -m 644 "$PROJECT_SM/scripting/include/$PLUGIN.inc" "$SERVER_SM/scripting/include/$PLUGIN.inc"
 echo "    scripting/include/$PLUGIN.inc"
@@ -64,4 +69,4 @@ else
 	echo "    configs/kf_perks.cfg kept (server copy exists; use --force-config to overwrite)"
 fi
 
-echo "==> Done. On the server: sm plugins reload $PLUGIN (or change map)."
+echo "==> Done. On the server: sm plugins reload $PLUGIN / l4d2_kf_loadouts (or change map)."
