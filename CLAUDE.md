@@ -86,6 +86,8 @@ All XP logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API
 **Perk bonuses (`l4d2_kf_bonuses.sp`):** separate plugin, natives only. Medic: a medkit used by a Medic (including on themselves) heals the subject to at least 85/90/95/100 hp at level 3/4/5/6+ (`g_iMedicHealTo`), applied a frame after `heal_success`, capped at max health. Does not add Medic XP.
 Medic pills: bonus temp health by level from level 0 (`g_iMedicPillsBonus`: +5/+10/+15/+20/+25 at 0-4, +35 at 5, +50 at 6+), added a frame after `pills_used`, capped at max health. Medic adrenaline: +1 s per level from level 0 (`(level + 1) * ADRENALINE_SECONDS_PER_LEVEL`, +1..+7 s), added a frame after `adrenaline_used` by extending the CountdownTimer at `m_bAdrenalineActive` - 12 (+4 duration, +8 end time). Pills/adrenaline a Medic passes (`weapon_given`) are tagged with the giver's Medic level + 1 on the entity (`g_iItemMedicLevel`), and the tag follows the item through drops/re-passes. Because the entity may be gone by the use event, each client's held tag is snapshotted on `SDKHook_WeaponEquipPost` and on `weapon_given` (`g_iHeldMedicLevel`). The user gets the bonus for the higher of their own Medic level and the item's tag.
 
+**Melee door repair (`l4d2_kf_doors.sp`):** standalone, not perk-based and not under `kf_rewards_enabled`. A survivor `weapon_melee` hit (weapon or inflictor) on `prop_door_rotating`/`_checkpoint` is blocked in `OnTakeDamage` and instead restores that much `m_iHealth`, capped at the health the door spawned with (`g_iDoorMaxHealth`, from `SpawnPost`). Toggle: `kf_melee_repairs_doors`.
+
 **Perk selection:** free until `player_left_start_area`, then one change per round, unless `kf_perk_change_anytime 1`.
 
 **Items to verify in game:**
@@ -102,4 +104,5 @@ Medic pills: bonus temp health by level from level 0 (`g_iMedicPillsBonus`: +5/+
 - Loadouts: the machete on maps whose mission file doesn't list it (should fall back to the pistol and log), incendiary/explosive ammo on the Firebug SMG and Demolitions pump shotgun, that two `give pistol` calls produce dual pistols, and that the given guns have reserve ammo.
 - Medic heal bonus: that the floor sticks after `heal_success` (applied next frame) and that the HUD shows it.
 - Medic pills/adrenaline bonus: that `weapon_given` `weaponentid` is the same entity the receiver equips (so the tag survives a pass), that `pills_used`/`adrenaline_used` `userid` is the user, and that the extended adrenaline timer also extends the speed boost and screen effect (not just the server timer).
+- Melee door repair: that melee damage on doors arrives with `weapon_melee` as weapon or inflictor, the doors' spawn `m_iHealth`, and whether a repaired door's damage visuals reset.
 - `infected_death` `weapon_id` for each gun (headshot gun class), and whether incendiary bullets arrive as DMG_BURN (`fire_ammo_dmg`) or through the upgraded-ammo path.
