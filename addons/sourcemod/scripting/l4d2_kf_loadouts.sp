@@ -9,8 +9,7 @@
  * Default weapon rules:
  * - Each survivor perk has its own choice, saved with clientprefs.
  * - The choices are the items that perk levels with (see g_Items): tier 1 items
- *   at level 5, everything at level 6. Survivalist
- *   levels on kills with anything, so it may choose any item.
+ *   at level 5, everything at level 6. Survivalist has no default weapons.
  * - Given once per life: on player_spawn, or when progress/cookies finish loading
  *   if that happens later.
  * - It only fills an empty slot, or replaces a single default pistol for a
@@ -275,10 +274,21 @@ int FindItem(const char[] id)
 	return -1;
 }
 
-// Survivalist levels on kills with anything, so every item counts for it.
 bool IsItemForPerk(int item, int perk)
 {
-	return perk == view_as<int>(Perk_Survivalist) || g_Items[item].perk == view_as<KFPerk>(perk);
+	return g_Items[item].perk == view_as<KFPerk>(perk);
+}
+
+bool PerkHasItems(int perk)
+{
+	for (int i = 0; i < sizeof(g_Items); i++)
+	{
+		if (IsItemForPerk(i, perk))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 // The perk whose default weapon applies right now, or -1.
@@ -515,7 +525,12 @@ void ShowMainMenu(int client)
 	menu.SetTitle("Killing Floor Perks\nPerk: %s (level %d)\nDefault weapon: %s\n ", perkName, level, weapon);
 
 	menu.AddItem("perk", "Choose perk");
-	if (level >= MIN_LEVEL)
+	if (!PerkHasItems(perk))
+	{
+		FormatEx(item, sizeof(item), "Choose default weapon (%s has none)", perkName);
+		menu.AddItem("weapon", item, ITEMDRAW_DISABLED);
+	}
+	else if (level >= MIN_LEVEL)
 	{
 		menu.AddItem("weapon", "Choose default weapon");
 	}
