@@ -369,6 +369,7 @@ ConVar g_cvChangeAnytime;
 ConVar g_cvLevelUpSound;
 ConVar g_cvDebug;
 ConVar g_cvAnnounce;
+ConVar g_cvRewards;
 
 GlobalForward g_fwdLevelUp;
 GlobalForward g_fwdSelected;
@@ -403,6 +404,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("KF_GetBoomedCount", Native_GetBoomedCount);
 	CreateNative("KF_GetStat", Native_GetStat);
 	CreateNative("KF_AddStat", Native_AddStat);
+	CreateNative("KF_AreRewardsEnabled", Native_AreRewardsEnabled);
 	RegPluginLibrary("l4d2_kf_perks");
 
 	g_bLateLoad = late;
@@ -419,6 +421,7 @@ public void OnPluginStart()
 	g_cvLevelUpSound = CreateConVar("kf_levelup_sound", "ui/littlereward.wav", "Sound played to a player on level up (empty = none).");
 	g_cvDebug = CreateConVar("kf_debug", "0", "Print every XP gain to the earning player's console.", _, true, 0.0, true, 1.0);
 	g_cvAnnounce = CreateConVar("kf_announce", "0", "1 = tell players their perk and the !perk command when their progress loads.", _, true, 0.0, true, 1.0);
+	g_cvRewards = CreateConVar("kf_rewards_enabled", "1", "Master switch for perk rewards (spawn loadouts, Medic heal bonus...). 0 = perks only track progress.", _, true, 0.0, true, 1.0);
 	AutoExecConfig(true, "l4d2_kf_perks");
 
 	g_fwdLevelUp = new GlobalForward("KF_OnPerkLevelUp", ET_Ignore, Param_Cell, Param_Cell, Param_Cell);
@@ -2577,6 +2580,11 @@ int GetNativePerk(int param)
 		ThrowNativeError(SP_ERROR_NATIVE, "Invalid perk %d", perk);
 	}
 	return perk;
+}
+
+public any Native_AreRewardsEnabled(Handle plugin, int numParams)
+{
+	return g_cvRewards.BoolValue;
 }
 
 public any Native_GetClientPerk(Handle plugin, int numParams)

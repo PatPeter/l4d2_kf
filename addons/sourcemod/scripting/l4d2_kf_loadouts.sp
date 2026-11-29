@@ -89,7 +89,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 public void OnPluginStart()
 {
 	CreateConVar("kf_loadouts_version", PLUGIN_VERSION, "Killing Floor Perk Loadouts version", FCVAR_NOTIFY | FCVAR_DONTRECORD);
-	g_cvEnabled = CreateConVar("kf_loadouts_enabled", "1", "Give perk spawn loadouts.", _, true, 0.0, true, 1.0);
+	g_cvEnabled = CreateConVar("kf_loadouts_enabled", "1", "Give perk spawn loadouts (also needs kf_rewards_enabled 1).", _, true, 0.0, true, 1.0);
 
 	HookEvent("player_spawn", Event_PlayerSpawn);
 	HookEvent("round_start", Event_RoundStart, EventHookMode_PostNoCopy);
@@ -212,7 +212,7 @@ public void KF_OnPerkSelected(int client, KFPerk perk)
 
 void GrantLoadout(int client)
 {
-	if (!g_cvEnabled.BoolValue || g_bGranted[client] || !IsLoadoutClient(client) || !KF_IsClientLoaded(client))
+	if (!g_cvEnabled.BoolValue || !KF_AreRewardsEnabled() || g_bGranted[client] || !IsLoadoutClient(client) || !KF_IsClientLoaded(client))
 	{
 		return;
 	}

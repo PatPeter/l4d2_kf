@@ -101,6 +101,12 @@ native int KF_GetStat(int client, const char[] name);
  */
 native bool KF_AddStat(int client, const char[] name, int amount);
 
+/**
+ * Returns whether perks currently grant rewards (kf_rewards_enabled), the master
+ * switch that every reward plugin (loadouts, perk bonuses) must check.
+ */
+native bool KF_AreRewardsEnabled();
+
 public SharedPlugin __pl_l4d2_kf_perks =
 {
 	name = "l4d2_kf_perks",
@@ -124,5 +130,6 @@ public void __pl_l4d2_kf_perks_SetNTVOptional()
 	MarkNativeAsOptional("KF_GetBoomedCount");
 	MarkNativeAsOptional("KF_GetStat");
 	MarkNativeAsOptional("KF_AddStat");
+	MarkNativeAsOptional("KF_AreRewardsEnabled");
 }
 #endif
