@@ -10,6 +10,7 @@ Each KF1 level needs **all** of its requirements. In this plugin, a perk's main 
 
 | Key | Source | Covers | Checked |
 |---|---|---|---|
+| SW | [StrategyWiki: Killing Floor/Perks](https://strategywiki.org/wiki/Killing_Floor/Perks) | Levels 1–6 for all KF1 perks | **Pending.** The site refuses automated fetches (HTTP 403), so the user is supplying the page data. Until then its numbers here are only what the WS search summary said about Support. |
 | CB | [CheatBook: Killing Floor](https://www.cheatbook.de/files/killingfloor.htm) | Levels 1–6 for all 7 KF1 perks. No game version given. | 2026-11-28, read directly |
 | SG | [Steam guide: Leveling perks from level 0](https://steamcommunity.com/sharedfiles/filedetails/?id=489460290) (2015, updated 2017) | Level 6 only, all 7 perks | 2026-11-28, read directly |
 | WS | Web search summary of StrategyWiki ([Killing Floor/Perks](https://strategywiki.org/wiki/Killing_Floor/Perks)), [Fandom: Support Specialist](https://killingfloor.fandom.com/wiki/Support_Specialist) and CheatBook | Support only | 2026-11-28. The pages themselves blocked fetching (403/402), so this is only what the search summary said. |
