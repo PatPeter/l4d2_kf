@@ -9,7 +9,9 @@
  * Default weapon rules:
  * - Each survivor perk has its own choice, saved with clientprefs.
  * - The choices are the items that perk levels with (see g_Items): tier 1 items
- *   at level 5, everything at level 6. Survivalist has no default weapons.
+ *   at level 5, everything at level 6. Survivalist can pick any perk's guns and
+ *   melee weapons (tier 1 at level 5, tier 2 at level 6), except the grenade
+ *   launcher, chainsaw, molotov and pipe bomb.
  * - Given once per life: on player_spawn, or when progress/cookies finish loading
  *   if that happens later.
  * - It only fills an empty slot, or replaces a single default pistol for a
@@ -45,6 +47,7 @@
 
 #define IF_MELEE			(1 << 0)	// melee script name: can fail if the map doesn't allow it
 #define IF_GIVE_TWICE		(1 << 1)	// two pistols = dual pistols
+#define IF_NO_SURVIVALIST	(1 << 2)	// not offered to Survivalist
 
 enum struct Item
 {
@@ -105,15 +108,15 @@ Item g_Items[] =
 	{ Perk_Berserker, 5, SLOT_SECONDARY, "tonfa", "tonfa", "Nightstick", IF_MELEE },
 	{ Perk_Berserker, 6, SLOT_SECONDARY, "pitchfork", "pitchfork", "Pitchfork", IF_MELEE },
 	{ Perk_Berserker, 5, SLOT_SECONDARY, "shovel", "shovel", "Shovel", IF_MELEE },
-	{ Perk_Berserker, 6, SLOT_SECONDARY, "chainsaw", "chainsaw", "Chainsaw", 0 },
+	{ Perk_Berserker, 6, SLOT_SECONDARY, "chainsaw", "chainsaw", "Chainsaw", IF_NO_SURVIVALIST },
 
 	// Firebug: fire damage
-	{ Perk_Firebug, 5, SLOT_THROWABLE, "molotov", "molotov", "Molotov", 0 },
+	{ Perk_Firebug, 5, SLOT_THROWABLE, "molotov", "molotov", "Molotov", IF_NO_SURVIVALIST },
 	{ Perk_Firebug, 6, SLOT_MEDKIT, "upgradepack_incendiary", "upgradepack_incendiary", "Incendiary Ammo Pack", 0 },
 
 	// Demolitions: explosive damage
-	{ Perk_Demolitions, 6, SLOT_PRIMARY, "grenade_launcher", "grenade_launcher", "Grenade Launcher", 0 },
-	{ Perk_Demolitions, 5, SLOT_THROWABLE, "pipe_bomb", "pipe_bomb", "Pipe Bomb", 0 },
+	{ Perk_Demolitions, 6, SLOT_PRIMARY, "grenade_launcher", "grenade_launcher", "Grenade Launcher", IF_NO_SURVIVALIST },
+	{ Perk_Demolitions, 5, SLOT_THROWABLE, "pipe_bomb", "pipe_bomb", "Pipe Bomb", IF_NO_SURVIVALIST },
 	{ Perk_Demolitions, 6, SLOT_MEDKIT, "upgradepack_explosive", "upgradepack_explosive", "Explosive Ammo Pack", 0 },
 
 	// Gunslinger: pistol damage
@@ -274,8 +277,16 @@ int FindItem(const char[] id)
 	return -1;
 }
 
+// Survivalist (jack of all trades) gets every gun and melee weapon of every perk,
+// at that item's own tier, except those flagged IF_NO_SURVIVALIST (grenade
+// launcher, chainsaw, molotov, pipe bomb). No medical items, throwables or ammo packs.
 bool IsItemForPerk(int item, int perk)
 {
+	if (view_as<KFPerk>(perk) == Perk_Survivalist)
+	{
+		return (g_Items[item].slot == SLOT_PRIMARY || g_Items[item].slot == SLOT_SECONDARY)
+			&& !(g_Items[item].flags & IF_NO_SURVIVALIST);
+	}
 	return g_Items[item].perk == view_as<KFPerk>(perk);
 }
 
