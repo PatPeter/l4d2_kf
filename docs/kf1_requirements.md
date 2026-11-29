@@ -10,10 +10,9 @@ Each KF1 level needs **all** of its requirements. In this plugin, a perk's main 
 
 | Key | Source | Covers | Checked |
 |---|---|---|---|
-| SW | [StrategyWiki: Killing Floor/Perks](https://strategywiki.org/wiki/Killing_Floor/Perks) | Levels 1–6 for all KF1 perks | **Pending.** The site refuses automated fetches (HTTP 403), so the user is supplying the page data. Until then its numbers here are only what the WS search summary said about Support. |
+| SW | [StrategyWiki: Killing Floor/Perks](https://strategywiki.org/wiki/Killing_Floor/Perks) | Levels 0–6 for all 7 KF1 perks: requirements and bonuses | 2026-11-28. The site refuses automated fetches (HTTP 403), so the user pasted the page text. |
 | CB | [CheatBook: Killing Floor](https://www.cheatbook.de/files/killingfloor.htm) | Levels 1–6 for all 7 KF1 perks. No game version given. | 2026-11-28, read directly |
 | SG | [Steam guide: Leveling perks from level 0](https://steamcommunity.com/sharedfiles/filedetails/?id=489460290) (2015, updated 2017) | Level 6 only, all 7 perks | 2026-11-28, read directly |
-| WS | Web search summary of StrategyWiki ([Killing Floor/Perks](https://strategywiki.org/wiki/Killing_Floor/Perks)), [Fandom: Support Specialist](https://killingfloor.fandom.com/wiki/Support_Specialist) and CheatBook | Support only | 2026-11-28. The pages themselves blocked fetching (403/402), so this is only what the search summary said. |
 | CMD | Commando research, 2026-11-19: [Fandom: Commando](https://killingfloor.fandom.com/wiki/Commando_(Killing_Floor)), [StrategyWiki](https://strategywiki.org/wiki/Killing_Floor/Perks), [Steam: 2400 Stalkers to level commando?](https://steamcommunity.com/app/1250/discussions/0/864972620795867498/) | Commando Stalker kills | 2026-11-19 |
 | v1 | The v1 build, 2026-11-14 | All main ladders | The sources used then weren't recorded. |
 
@@ -23,12 +22,12 @@ Each KF1 level needs **all** of its requirements. In this plugin, a perk's main 
 
 | Level | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|
-| KF1: HP healed (CB) | **250** | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
+| KF1: HP healed on teammates (SW, CB) | **250** | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
 | KF1: HP healed (SG) | | | | | | 100,000 |
 | Plugin `levels`: heal points | **200** | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
 | Plugin `levels_saves` (not from KF) | 20 | 100 | 500 | 1,500 | 3,000 | 5,000 |
 
-- **Open:** level 1 is 250 in CheatBook but 200 here (from v1, source not recorded). No second source has level 1.
+- **Open:** level 1 is 250 in both StrategyWiki and CheatBook, but 200 here (from v1, source not recorded).
 - Heal points also come from defibs and passing items (`medic_points` in the config). KF1 counts only healing.
 - `levels_saves` (pin saves + revives + ledge saves) is an L4D2 addition, chosen by the user on 2026-11-15.
 
@@ -36,8 +35,8 @@ Each KF1 level needs **all** of its requirements. In this plugin, a perk's main 
 
 | Level | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|
-| KF1: shotgun damage (CB, WS) | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
-| KF1: door HP welded (CB, WS) | 2,000 | 7,000 | 35,000 | 120,000 | 250,000 | 370,000 |
+| KF1: shotgun damage (SW, CB) | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
+| KF1: door HP welded (SW, CB) | 2,000 | 7,000 | 35,000 | 120,000 | 250,000 | 370,000 |
 | KF1: level 6 (SG) | | | | | | 370,000 welded, 5,500,000 damage |
 | Plugin `levels`: shotgun damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
 | Plugin `levels_repair`: door HP repaired with melee | 2,000 | 7,000 | 35,000 | 120,000 | 250,000 | 370,000 |
@@ -50,8 +49,8 @@ Each KF1 level needs **all** of its requirements. In this plugin, a perk's main 
 
 | Level | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|
-| KF1: rifle damage (CB) | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
-| KF1: Stalker kills (CB, CMD) | 30 | 100 | 350 | 1,200 | 2,400 | 3,600 |
+| KF1: Bullpup/M4/AK47/SCAR damage (SW, CB) | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
+| KF1: Stalker kills (SW, CB, CMD) | 30 | 100 | 350 | 1,200 | 2,400 | 3,600 |
 | KF1: level 6 (SG) | | | | | | 3,600 Stalkers, 5,500,000 damage |
 | Plugin `levels`: SMG/rifle damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
 | Plugin `levels_witches`: Witch kills with SMGs/rifles | 3 | 10 | 35 | 120 | 240 | 360 |
@@ -63,17 +62,17 @@ Each KF1 level needs **all** of its requirements. In this plugin, a perk's main 
 
 | Level | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|
-| KF1: headshot kills (CB) | 30 | 100 | 700 | 2,500 | 5,500 | 8,500 |
+| KF1: headshots with precision weapons (SW, CB) | 30 | 100 | 700 | 2,500 | 5,500 | 8,500 |
 | KF1: level 6 (SG) | | | | | | 8,500 |
 | Plugin `levels`: headshot kills with any gun | 30 | 100 | 700 | 2,500 | 5,500 | 8,500 |
 
-KF1 counts only Sharpshooter weapons. Here any gun counts (user decision, 2026-11-15).
+KF1 counts only precision weapons: 9mm pistol, Handcannon, .44 Magnum, Lever Action Rifle, Crossbow and M14 (SW). Here any gun counts (user decision, 2026-11-15). SW and CB say "headshots"; this plugin counts headshot kills (user decision, 2026-11-14).
 
 ### Berserker
 
 | Level | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|
-| KF1: melee damage (CB) | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
+| KF1: melee damage (SW, CB) | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
 | KF1: level 6 (SG) | | | | | | 5,500,000 |
 | Plugin `levels`: melee + chainsaw damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
 
@@ -81,21 +80,21 @@ KF1 counts only Sharpshooter weapons. Here any gun counts (user decision, 2026-1
 
 | Level | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|
-| KF1: flame damage (CB) | **25,000** | **100,000** | **500,000** | **1,500,000** | **3,500,000** | **5,500,000** |
+| KF1: fire damage (SW, CB) | **25,000** | **100,000** | **500,000** | **1,500,000** | **3,500,000** | **5,500,000** |
 | KF1: level 6 (SG) | | | | | | **5,500,000** |
 | Plugin `levels`: fire damage | **10,000** | **25,000** | **100,000** | **500,000** | **1,500,000** | **3,500,000** |
 
-- **Open:** both sources give the 25,000…5,500,000 ladder. This plugin uses 10,000…3,500,000, which is one step easier per level. It came from v1 with no recorded source, so it is not confirmed as KF1's.
+- **Open:** StrategyWiki, CheatBook and the Steam guide all give 25,000…5,500,000, the same as Support/Commando/Berserker. This plugin uses 10,000…3,500,000, one step easier per level. It came from v1 with no recorded source, and no source found supports it.
 
 ### Demolitions
 
 | Level | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|
-| KF1: explosive damage (CB) | **25,000** | **100,000** | **500,000** | **1,500,000** | **3,500,000** | **5,500,000** |
+| KF1: explosive damage (SW, CB) | **25,000** | **100,000** | **500,000** | **1,500,000** | **3,500,000** | **5,500,000** |
 | KF1: level 6 (SG) | | | | | | **5,500,000** |
 | Plugin `levels`: explosive damage | **10,000** | **25,000** | **100,000** | **500,000** | **1,500,000** | **3,500,000** |
 
-- **Open:** same mismatch as Firebug.
+- **Open:** same mismatch as Firebug: all three sources give 25,000…5,500,000.
 
 ## Perks that aren't in KF1
 
