@@ -44,7 +44,7 @@
  * (re-applied after configs and if anything changes it), and restored to its
  * previous value when the plugin unloads.
  *
- * Survivalist: incapped crawling is faster by
+ * Gunslinger: incapped crawling is faster by
  * 25% of the server's survivor_crawl_speed per level (level 6 = 2.5x). The cvar
  * is swapped to the player's value for their own movement (PreThink -> PostThink)
  * and their client is sent the same value so prediction matches.
@@ -111,7 +111,7 @@
 #define EF_NORECEIVESHADOW	0x040
 #define EF_BONEMERGE_FASTCULL	0x080
 
-#define CRAWL_BONUS_PER_LEVEL	0.25	// Survivalist: +25% of survivor_crawl_speed per level
+#define CRAWL_BONUS_PER_LEVEL	0.25	// Gunslinger: +25% of survivor_crawl_speed per level
 
 #define MEDIC_SPEED_PER_LEVEL	0.025	// Medic: +2.5% movement speed per level
 #define MEDIC_SPEED_MAX_LEVEL	6
@@ -174,7 +174,7 @@ int g_iGlowRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };		// witch/item -> i
 int g_iGlowTargetRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };	// glow copy -> its witch/item
 int g_iGlowKind[MAX_EDICTS];										// glow copy -> GLOW_*
 
-// Survivalist crawl speed
+// Gunslinger crawl speed
 ConVar g_cvCrawlSpeed;
 float g_fBaseCrawlSpeed;				// the server's setting
 bool g_bCrawlSwapped;					// cvar currently holds one player's value
@@ -1099,7 +1099,7 @@ public Action OnGlowTransmit(int glow, int client)
 }
 
 // =====================================================================
-// Crawling always on, and Survivalist: faster incapped crawling
+// Crawling always on, and Gunslinger: faster incapped crawling
 // =====================================================================
 
 public void OnConfigsExecuted()
@@ -1132,15 +1132,15 @@ public void OnCrawlSpeedChanged(ConVar convar, const char[] oldValue, const char
 }
 
 // The client's crawl speed, or 0.0 for the server's normal value.
-float GetSurvivalistCrawlSpeed(int client)
+float GetCrawlBonusSpeed(int client)
 {
 	if (IsFakeClient(client) || GetClientTeam(client) != TEAM_SURVIVOR || !IsPlayerAlive(client)
 		|| !GetEntProp(client, Prop_Send, "m_isIncapacitated") || GetEntProp(client, Prop_Send, "m_isHangingFromLedge")
-		|| !KF_IsClientLoaded(client) || KF_GetClientPerk(client) != Perk_Survivalist || !KF_AreRewardsEnabled())
+		|| !KF_IsClientLoaded(client) || KF_GetClientPerk(client) != Perk_Gunslinger || !KF_AreRewardsEnabled())
 	{
 		return 0.0;
 	}
-	int level = KF_GetPerkLevel(client, Perk_Survivalist);
+	int level = KF_GetPerkLevel(client, Perk_Gunslinger);
 	if (level <= 0)
 	{
 		return 0.0;
@@ -1157,7 +1157,7 @@ public void OnClientPreThink(int client)
 		return;
 	}
 
-	float speed = GetSurvivalistCrawlSpeed(client);
+	float speed = GetCrawlBonusSpeed(client);
 
 	// Keep the client's prediction in line with the server.
 	if (speed != g_fSentCrawlSpeed[client] && !IsFakeClient(client))
