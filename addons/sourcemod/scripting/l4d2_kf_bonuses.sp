@@ -12,10 +12,13 @@
  * Medic: pain pills give bonus temp health by Medic level, from level 0:
  *   +5/+10/+15/+20/+25 at levels 0-4, +35 at level 5, +50 at level 6+,
  * on top of the normal 50, capped at max health.
- * It applies when a Medic takes pills, and when someone takes pills a Medic
- * passed them: the bonus is stored on the pills entity at the Medic's level
- * when passed, and follows the pills if they are dropped and picked up again.
- * Whoever takes them gets the larger of their own Medic bonus and the pills'.
+ *
+ * Medic: adrenaline lasts +1 second per Medic level (level 6 = +6 s).
+ *
+ * Both apply when a Medic uses the item, and when someone uses one a Medic
+ * passed them: the Medic's level at the time of the pass is stored on the item
+ * entity and follows it through drops, pickups and further passes. Whoever uses
+ * it gets the bonus of the higher of their own Medic level and the item's.
  */
 #pragma semicolon 1
 #pragma newdecls required
@@ -29,6 +32,8 @@
 
 #define TEAM_SURVIVOR	2
 #define WEPID_PAIN_PILLS	15
+#define WEPID_ADRENALINE	23
+#define ADRENALINE_SECONDS_PER_LEVEL	1.0
 
 // Medkit heal floor by Medic level; index = level, 0 = no bonus.
 // Levels above the table use its last entry.
@@ -40,12 +45,14 @@ int g_iMedicPillsBonus[] = { 5, 10, 15, 20, 25, 35, 50 };
 ConVar g_cvDebug;
 ConVar g_cvPillsDecay;
 
-// Pills a Medic passed: bonus temp health stored on the entity.
-int g_iPillsRef[2049] = { INVALID_ENT_REFERENCE, ... };
-int g_iPillsBonus[2049];
-// Bonus of the pills each client currently holds (the entity may already be
-// gone when pills_used fires, so this is snapshotted on equip/pass).
-int g_iHeldPillsBonus[MAXPLAYERS + 1];
+// Pills/adrenaline a Medic passed: the Medic's level + 1 stored on the entity
+// (0 = not passed by a Medic).
+int g_iItemRef[2049] = { INVALID_ENT_REFERENCE, ... };
+int g_iItemMedicLevel[2049];
+// Tagged level (+1) of the pills/adrenaline each client holds. The entity may
+// already be gone when pills_used/adrenaline_used fire, so this is
+// snapshotted on equip and on weapon_given.
+int g_iHeldMedicLevel[MAXPLAYERS + 1];
 
 public Plugin myinfo =
 {
@@ -72,6 +79,7 @@ public void OnPluginStart()
 	HookEvent("heal_success", Event_HealSuccess);
 	HookEvent("weapon_given", Event_WeaponGiven);
 	HookEvent("pills_used", Event_PillsUsed);
+	HookEvent("adrenaline_used", Event_AdrenalineUsed);
 	HookEvent("player_spawn", Event_PlayerSpawn);
 
 	g_cvPillsDecay = FindConVar("pain_pills_decay_rate");
@@ -87,7 +95,7 @@ public void OnPluginStart()
 
 public void OnClientPutInServer(int client)
 {
-	g_iHeldPillsBonus[client] = 0;
+	g_iHeldMedicLevel[client] = 0;
 	SDKHook(client, SDKHook_WeaponEquipPost, OnWeaponEquipPost);
 }
 
@@ -176,35 +184,46 @@ public void Frame_ApplyMedicHeal(DataPack pack)
 }
 
 // =====================================================================
-// Medic: pain pills bonus
+// Medic: pain pills and adrenaline bonuses
 // =====================================================================
 
-// Bonus temp health for pills taken by / passed by this client, 0 if not a Medic.
-int GetMedicPillsBonus(int client)
+// The client's Medic level + 1, or 0 if they aren't a loaded human Medic.
+int GetMedicLevelTag(int client)
 {
 	if (client == 0 || !IsClientInGame(client) || IsFakeClient(client) || !KF_IsClientLoaded(client)
 		|| KF_GetClientPerk(client) != Perk_Medic)
 	{
 		return 0;
 	}
-	int level = KF_GetPerkLevel(client, Perk_Medic);
-	return g_iMedicPillsBonus[level < sizeof(g_iMedicPillsBonus) ? level : sizeof(g_iMedicPillsBonus) - 1];
+	return KF_GetPerkLevel(client, Perk_Medic) + 1;
 }
 
-int GetTaggedPillsBonus(int entity)
+int GetItemTag(int entity)
 {
-	if (entity <= MaxClients || entity >= sizeof(g_iPillsRef) || g_iPillsRef[entity] != EntIndexToEntRef(entity))
+	if (entity <= MaxClients || entity >= sizeof(g_iItemRef) || g_iItemRef[entity] != EntIndexToEntRef(entity))
 	{
 		return 0;
 	}
-	return g_iPillsBonus[entity];
+	return g_iItemMedicLevel[entity];
 }
 
-bool IsPainPills(int entity)
+bool IsMedicItem(int entity)
 {
 	char cls[32];
 	return entity > MaxClients && IsValidEntity(entity) && GetEntityClassname(entity, cls, sizeof(cls))
-		&& StrEqual(cls, "weapon_pain_pills");
+		&& (StrEqual(cls, "weapon_pain_pills") || StrEqual(cls, "weapon_adrenaline"));
+}
+
+// Medic level (+1) that a use by this client counts at; resets the held tag.
+int TakeUseLevelTag(int client)
+{
+	int tag = GetMedicLevelTag(client);
+	if (g_iHeldMedicLevel[client] > tag)
+	{
+		tag = g_iHeldMedicLevel[client];
+	}
+	g_iHeldMedicLevel[client] = 0;
+	return tag;
 }
 
 public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
@@ -212,21 +231,22 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (client != 0)
 	{
-		g_iHeldPillsBonus[client] = 0;
+		g_iHeldMedicLevel[client] = 0;
 	}
 }
 
 public void OnWeaponEquipPost(int client, int weapon)
 {
-	if (IsPainPills(weapon))
+	if (IsMedicItem(weapon))
 	{
-		g_iHeldPillsBonus[client] = GetTaggedPillsBonus(weapon);
+		g_iHeldMedicLevel[client] = GetItemTag(weapon);
 	}
 }
 
 public void Event_WeaponGiven(Event event, const char[] name, bool dontBroadcast)
 {
-	if (event.GetInt("weapon") != WEPID_PAIN_PILLS)
+	int weaponId = event.GetInt("weapon");
+	if (weaponId != WEPID_PAIN_PILLS && weaponId != WEPID_ADRENALINE)
 	{
 		return;
 	}
@@ -238,27 +258,30 @@ public void Event_WeaponGiven(Event event, const char[] name, bool dontBroadcast
 		return;
 	}
 
-	// Pills a non-Medic passes on keep the bonus a Medic gave them.
+	// An item a non-Medic passes on keeps the level a Medic gave it.
 	int entity = event.GetInt("weaponentid");
-	int bonus = GetMedicPillsBonus(giver);
-	int tagged = GetTaggedPillsBonus(entity);
-	if (tagged > bonus)
+	int tag = GetMedicLevelTag(giver);
+	int existing = GetItemTag(entity);
+	if (existing > tag)
 	{
-		bonus = tagged;
+		tag = existing;
 	}
 
-	if (entity > MaxClients && entity < sizeof(g_iPillsRef) && IsValidEntity(entity))
+	if (entity > MaxClients && entity < sizeof(g_iItemRef) && IsValidEntity(entity))
 	{
-		g_iPillsRef[entity] = EntIndexToEntRef(entity);
-		g_iPillsBonus[entity] = bonus;
+		g_iItemRef[entity] = EntIndexToEntRef(entity);
+		g_iItemMedicLevel[entity] = tag;
 	}
-	g_iHeldPillsBonus[receiver] = bonus;
+	g_iHeldMedicLevel[receiver] = tag;
 
-	if (bonus > 0)
+	if (tag > 0)
 	{
-		DebugPrint(giver, "passed pills to %N with +%d bonus (ent %d)", receiver, bonus, entity);
+		DebugPrint(giver, "passed %s to %N at Medic level %d (ent %d)",
+			weaponId == WEPID_PAIN_PILLS ? "pills" : "adrenaline", receiver, tag - 1, entity);
 	}
 }
+
+// ---- Pills: bonus temp health ----
 
 public void Event_PillsUsed(Event event, const char[] name, bool dontBroadcast)
 {
@@ -269,17 +292,14 @@ public void Event_PillsUsed(Event event, const char[] name, bool dontBroadcast)
 		return;
 	}
 
-	int bonus = GetMedicPillsBonus(client);
-	if (g_iHeldPillsBonus[client] > bonus)
-	{
-		bonus = g_iHeldPillsBonus[client];
-	}
-	g_iHeldPillsBonus[client] = 0;
-
-	if (bonus <= 0 || !KF_AreRewardsEnabled())
+	int tag = TakeUseLevelTag(client);
+	if (tag <= 0 || !KF_AreRewardsEnabled())
 	{
 		return;
 	}
+
+	int level = tag - 1;
+	int bonus = g_iMedicPillsBonus[level < sizeof(g_iMedicPillsBonus) ? level : sizeof(g_iMedicPillsBonus) - 1];
 
 	// Apply next frame so the game's own +50 is already in m_healthBuffer.
 	DataPack pack = new DataPack();
@@ -287,7 +307,6 @@ public void Event_PillsUsed(Event event, const char[] name, bool dontBroadcast)
 	pack.WriteCell(bonus);
 	RequestFrame(Frame_ApplyPillsBonus, pack);
 }
-
 public void Frame_ApplyPillsBonus(DataPack pack)
 {
 	pack.Reset();
@@ -325,4 +344,63 @@ public void Frame_ApplyPillsBonus(DataPack pack)
 	SetEntPropFloat(client, Prop_Send, "m_healthBuffer", newTemp);
 	SetEntPropFloat(client, Prop_Send, "m_healthBufferTime", now);
 	DebugPrint(client, "medic pills bonus: temp %.0f -> %.0f (+%d)", temp, newTemp, bonus);
+}
+
+// ---- Adrenaline: longer effect ----
+
+public void Event_AdrenalineUsed(Event event, const char[] name, bool dontBroadcast)
+{
+	int userid = event.GetInt("userid");
+	int client = GetClientOfUserId(userid);
+	if (client == 0)
+	{
+		return;
+	}
+
+	int tag = TakeUseLevelTag(client);
+	float bonus = float(tag - 1) * ADRENALINE_SECONDS_PER_LEVEL;
+	if (bonus <= 0.0 || !KF_AreRewardsEnabled())
+	{
+		return;
+	}
+
+	// Apply next frame so the game has started its own adrenaline timer.
+	DataPack pack = new DataPack();
+	pack.WriteCell(userid);
+	pack.WriteFloat(bonus);
+	RequestFrame(Frame_ApplyAdrenalineBonus, pack);
+}
+
+public void Frame_ApplyAdrenalineBonus(DataPack pack)
+{
+	pack.Reset();
+	int client = GetClientOfUserId(pack.ReadCell());
+	float bonus = pack.ReadFloat();
+	delete pack;
+
+	if (client == 0 || !IsClientInGame(client) || !IsPlayerAlive(client)
+		|| !GetEntProp(client, Prop_Send, "m_bAdrenalineActive", 1))
+	{
+		return;
+	}
+
+	// CTerrorPlayer's adrenaline CountdownTimer sits 12 bytes before
+	// m_bAdrenalineActive: +4 duration, +8 end timestamp (as in left4dhooks_lux_library).
+	static int timer = -1;
+	if (timer == -1)
+	{
+		timer = FindSendPropInfo("CTerrorPlayer", "m_bAdrenalineActive") - 12;
+	}
+
+	float now = GetGameTime();
+	float remaining = GetEntDataFloat(client, timer + 8) - now;
+	if (remaining <= 0.0)
+	{
+		return;
+	}
+
+	float total = remaining + bonus;
+	SetEntDataFloat(client, timer + 4, total, true);
+	SetEntDataFloat(client, timer + 8, now + total, true);
+	DebugPrint(client, "medic adrenaline bonus: %.1f s -> %.1f s (+%.0f s)", remaining, total, bonus);
 }
