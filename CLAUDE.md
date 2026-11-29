@@ -36,7 +36,7 @@ There are no automated tests. Verify in game with `kf_debug 1`, which prints eve
 
 | Plugin | Role | Owns |
 |---|---|---|
-| `l4d2_kf_perks` | All perk **tracking**: XP, levels, stats, persistence, perk-change rules | XP sources, `configs/kf_perks.cfg`, the database, `!perkstats`/`!kfstats`/`!top10`, admin commands (`sm_kf_setstat`), `kf_debug`, `kf_rewards_enabled`, `kf_xp_multiplier`, `kf_perk_change_anytime` |
+| `l4d2_kf_perks` | All perk **tracking**: XP, levels, stats, persistence, perk-change rules | XP sources, `configs/kf_perks.cfg`, the database, `!perkstats`/`!kfstats`/`!top10`, match results, hidden ratings, admin commands (`sm_kf_setstat`, `sm_kf_rating`, `sm_kf_ratingtop`), `kf_debug`, `kf_rewards_enabled`, `kf_xp_multiplier`, `kf_perk_change_anytime`, `kf_rating_log` |
 | `l4d2_kf_bonuses` | Bonuses applied **automatically**, non-negotiable: the player doesn't choose them | Everything that changes gameplay by perk level without a menu: heal floors, speed, lasers, upgraded ammo, infinite packs, door repair, witch/item outlines, crawl speed |
 | `l4d2_kf_loadouts` | The `!perk`/`!perks` command: things the survivor **chooses** for their loadout, gated by level | Perk-selection menu (calls `KF_SelectPerk`), default weapon per perk (clientprefs), `kf_loadouts_enabled` |
 
@@ -104,12 +104,28 @@ All XP logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API
 
 **`!top10`:** ranks every player in the database by the sum of their perk levels in the list; equal sums fall back to most perks at the highest level, then the next level down, and so on (`CompareTopHist`). So 6,0,0,0,0,0 beats 1,1,1,1,1,1 (same sum, higher level) and 6,0,0,0,0,1 beats both. Players with the same multiset of levels tie and share a rank (competition ranking 1, 2, 2, 4); every player ranked 10 or better is shown, plus the caller's own rank if lower. Survivors (and spectators) see the survivor-perk list, infected players the infected-perk list; `sm_top10 survivor|infected` picks one. Offline players' levels are computed from `kf_perk_stats` + second-requirement rows in `kf_stats` (`CalcLevelFrom`); loaded online players use their in-memory `g_iLevel`. Players with every level 0 are left out. Output is a menu panel plus a per-perk breakdown in the console (nothing in chat). 3 s per-player cooldown.
 
+**Match results** (named stats, public in `!kfstats` "Matches"; need left4dhooks, `GetMatchMode()` from `L4D_GetGameModeType()`):
+- Versus: a half runs from `player_left_start_area` to `L4D2_OnEndVersusModeRound_Post`. The campaign scores read after the first half (`L4D2_GetVersusCampaignScores`, unchanged until the second half) are the base; `L4D_OnSetCampaignScores_Post` (after other plugins' bonuses, e.g. `l4d2_finale_escape_bonus`) gives each logical team's map gain → `vs_map_wins/losses`, and on `L4D_IsMissionFinalMap()` the higher campaign score → `vs_campaign_wins/losses`. Credited in `_Post`, after the second half's players are recorded. Ties credit nobody.
+- Scavenge: a half runs from `scavenge_round_start` to `round_end`. The round goes to the logical team whose `m_iScavengeMatchScore` rose (1 s after the second half's `round_end`), the match to a round winner past `m_nRoundLimit` / 2 → `scav_round_*`, `scav_match_*`.
+- Coop: `map_transition` / `finale_win` → `coop_map_wins` / `coop_campaign_wins` for living human survivors.
+- Who played for which team: per half, seconds on each side (`g_fSideTime`, from `player_team`); a human counts if on a side for ≥ 25% (`PARTICIPATION_MIN`) of a half ≥ 60 s, and `g_iMapTeam` = the logical team (`(side == survivor) != m_bAreTeamsFlipped` → A) they last counted for.
+- Also: `survivor_dmg_taken` (health removed while not incapped, any source), `survivor_incaps`, `survivor_deaths`, `scav_cans_poured`, `lives_<class>` (`L4D_OnMaterializeFromGhost`, human `tank_spawn`).
+
+**Hidden ratings** (admins only; never print them to players or through `kf_debug`):
+- Table `kf_ratings` (steamid, rating_key, rating, halves), separate from `kf_stats` so `!kfstats` never lists them. Keys `vs_surv`, `vs_inf`, `scav_surv`, `scav_inf`; versus halves change only `vs_*`, scavenge halves only `scav_*`; coop/survival none. Start 1500.
+- Per half (`RateHalf`), for each counted human: `(team + ind) × participation`. `team = K × (S − E)`, K = 40 for a rating's first 20 halves then 20, E = Elo expectation from the two sides' average ratings as the teams stand (bots 1500). S for survivors (infected 1 − S): versus 1.0 if they reached the saferoom (`L4D2_OnEndVersusModeRound` `countSurvivors`), else 0.9 × furthest flow / map max flow (sampled every 1 s); scavenge cans poured / `m_nScavengeItemsGoal`. `ind = K/2 × clamp((P − mean P) / mean P, −1, 1)` among the side's counted humans (0 with fewer than 2).
+- Survivor P: weighted named stats gained during the half (`g_fSurvWeight`, `PERF_*`: SI/tank/witch damage 1, common 0.25, saves 100, heal HP 1, defibs 50, damage taken −0.5, cans 200), floor 0. Infected P: Σ damage / class average ÷ lives this half, so each life is judged against its class and dead lives with no damage pull it down. Both accumulate in `AddHalfPerf`, called from `AddNamedStat` while a half is live.
+- Class averages: server-wide damage and lives per class in `kf_class_avg` (only counted in versus/scavenge halves), used after 100 lives (Tank 20); before that `g_fDefaultClassAvg` (rough guesses).
+- Leaving during a live half (`player_disconnect`) applies a loss (S = 0) for each side played ≥ 25% so far.
+- Because survivors usually score S > 0.5 on a map, the survivor pool settles above the infected pool until E matches the average S. Compare ratings only within one key.
+- `kf_rating_log 1` logs every update's inputs to `logs/kf_ratings.log`, for tuning. `sm_kf_rating [target]` and `sm_kf_ratingtop <key>` (top 20 from the database, after a save) are ADMFLAG_ROOT, console only.
+
 **Named stats:** stored in `kf_stats` by **name**, so their enum order is free. Add new stats by appending to the enum and to `g_sStatNames`. Unlike perk indices, they need no migration.
 
 **Persistence:**
 - Connects to the `"killingfloor"` entry in databases.cfg if it exists, otherwise `"storage-local"` (SQLite).
 - SQL must stay portable between SQLite and MySQL: `REPLACE INTO`, plain `CREATE TABLE IF NOT EXISTS`.
-- Tables: `kf_players` (selected survivor perk), `kf_perk_stats` (one row per steamid and perk) and `kf_stats` (named statistics; only dirty ones are written).
+- Tables: `kf_players` (selected survivor perk), `kf_perk_stats` (one row per steamid and perk), `kf_stats` (named statistics; only dirty ones are written), `kf_ratings` (hidden ratings) and `kf_class_avg` (server-wide infected damage/lives per class; loaded once and added to the session's counts, written whole by `SaveAll`).
 - Loading is a threaded transaction keyed by userid, so a late callback can't land on a different player.
 - Saves write only players whose data changed (`g_bDirty`). They happen on disconnect, `round_end`, `map_transition`, `OnMapEnd` and a repeating timer.
 
@@ -155,4 +171,8 @@ Each bonus is also documented in the header comment of `l4d2_kf_bonuses.sp`; kee
 - Gunslinger crawl: that incapped crawl movement reads `survivor_crawl_speed` between PreThink and PostThink (if it's read elsewhere the swap has no effect), and that the client doesn't rubber-band.
 - Medic pills/adrenaline bonus: that `weapon_given` `weaponentid` is the same entity the receiver equips (so the tag survives a pass), that `pills_used`/`adrenaline_used` `userid` is the user, and that the extended adrenaline timer also extends the speed boost and screen effect (not just the server timer).
 - Support door repair: that melee damage on doors arrives with `weapon_melee` as weapon or inflictor, the doors' spawn `m_iHealth`, and whether a repaired door's damage visuals reset.
+- Match results: that `L4D2_OnEndVersusModeRound_Post` fires once per half with `m_bInSecondHalfOfRound` still set in the second half, that `L4D_OnSetCampaignScores_Post` fires inside the second half's end (before `_Post`) with the scores after other plugins' bonuses, and that the map winner matches the scoreboard. `L4D2_GetFurthestSurvivorFlow` during a half.
+- Scavenge: that `scavenge_round_start` fires each half after setup (no half is rated otherwise), `gascan_pour_completed` `userid`, that `m_iScavengeMatchScore` is indexed by logical team and updated 1 s after the second half's `round_end`, and `m_nScavengeItemsGoal`.
+- Lives: that `L4D_OnMaterializeFromGhost` fires once per SI life, and whether `tank_spawn` fires again when a Tank is passed to another player (would count an extra life).
+- Ratings: that `player_disconnect` (pre) still has the client in game and arrives before `OnClientDisconnect`, so a leaver's loss is saved.
 - `infected_death` `weapon_id` for each gun (headshot gun class), and whether incendiary bullets arrive as DMG_BURN (`fire_ammo_dmg`) or through the upgraded-ammo path.
