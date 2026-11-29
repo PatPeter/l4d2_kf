@@ -35,9 +35,10 @@
  *
  * Medic / Firebug / Demolitions: the same outline, at the same distances, on
  * items lying around (item spawns and dropped items, not carried ones):
- *   Medic       first aid kits, defibrillators, pills, adrenaline (green)
- *   Firebug     molotovs, gas cans, fireworks crates, incendiary packs (orange)
- *   Demolitions pipe bombs, propane, oxygen, grenade launchers, explosive packs (yellow)
+ *   Medic       first aid kits, defibrillators, pills, adrenaline
+ *   Firebug     molotovs, gas cans, fireworks crates, incendiary packs
+ *   Demolitions pipe bombs, propane, oxygen, grenade launchers, explosive packs
+ * in the game's normal white/blue item outline colour.
  *
  * Crawling: while this plugin is loaded, survivor_allow_crawling is forced to 1
  * (re-applied after configs and if anything changes it), and restored to its
@@ -842,9 +843,11 @@ KFPerk g_GlowPerk[GLOW_KIND_COUNT] = { Perk_Commando, Perk_Medic, Perk_Firebug, 
 int g_iGlowColor[GLOW_KIND_COUNT][3] =
 {
 	{ 255, 64, 64 },	// witch (Commando)
-	{ 64, 255, 96 },	// medical items (Medic)
-	{ 255, 128, 0 },	// fire items (Firebug)
-	{ 255, 220, 0 },	// explosive items (Demolitions)
+	// Items use the game's own item outline colour (client cvars cl_glow_item_r/g/b
+	// default 0.7 / 0.7 / 1.0), so they look like the normal glow, just from farther away.
+	{ 179, 179, 255 },	// medical items (Medic)
+	{ 179, 179, 255 },	// fire items (Firebug)
+	{ 179, 179, 255 },	// explosive items (Demolitions)
 };
 
 // Glow kind for an item classname (a "_spawn" suffix is ignored), or -1.
