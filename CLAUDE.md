@@ -36,7 +36,7 @@ There are no automated tests. Verify in game with `kf_debug 1`, which prints eve
 
 | Plugin | Role | Owns |
 |---|---|---|
-| `l4d2_kf_perks` | All perk **tracking**: XP, levels, stats, persistence, perk-change rules | XP sources, `configs/kf_perks.cfg`, the database, `!perkstats`/`!kfstats`, admin commands (`sm_kf_setstat`), `kf_debug`, `kf_rewards_enabled`, `kf_xp_multiplier`, `kf_perk_change_anytime` |
+| `l4d2_kf_perks` | All perk **tracking**: XP, levels, stats, persistence, perk-change rules | XP sources, `configs/kf_perks.cfg`, the database, `!perkstats`/`!kfstats`/`!top10`, admin commands (`sm_kf_setstat`), `kf_debug`, `kf_rewards_enabled`, `kf_xp_multiplier`, `kf_perk_change_anytime` |
 | `l4d2_kf_bonuses` | Bonuses applied **automatically**, non-negotiable: the player doesn't choose them | Everything that changes gameplay by perk level without a menu: heal floors, speed, lasers, upgraded ammo, infinite packs, door repair, witch/item outlines, crawl speed |
 | `l4d2_kf_loadouts` | The `!perk`/`!perks` command: things the survivor **chooses** for their loadout, gated by level | Perk-selection menu (calls `KF_SelectPerk`), default weapon per perk (clientprefs), `kf_loadouts_enabled` |
 
@@ -101,6 +101,8 @@ All XP logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API
   - `boomer_boomed` counts survivors boomed via `player_now_it`, once per coat of bile.
   - It is the Boomer's **second requirement** (`g_iReqStat`/`levels_boomed`). `CalcPerkLevel` = min(main level, requirement level).
 - Second requirements are set up with `SetupReq()` in `LoadPerkConfig`: Boomer `levels_boomed`, Medic `levels_saves`, Commando `levels_witches`, Gunslinger `levels_headshots`, Support `levels_repair`.
+
+**`!top10`:** ranks every player in the database by perk levels: most perks at the highest level first, then the next level down, and so on (a level histogram, `CompareTopHist`). Players with the same multiset of levels tie and share a rank (competition ranking 1, 2, 2, 4); every player ranked 10 or better is shown, plus the caller's own rank if lower. Survivors (and spectators) see the survivor-perk list, infected players the infected-perk list; `sm_top10 survivor|infected` picks one. Offline players' levels are computed from `kf_perk_stats` + second-requirement rows in `kf_stats` (`CalcLevelFrom`); loaded online players use their in-memory `g_iLevel`. Players with every level 0 are left out. Output is a menu panel plus a per-perk breakdown in the console (nothing in chat). 3 s per-player cooldown.
 
 **Named stats:** stored in `kf_stats` by **name**, so their enum order is free. Add new stats by appending to the enum and to `g_sStatNames`. Unlike perk indices, they need no migration.
 

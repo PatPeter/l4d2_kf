@@ -108,6 +108,12 @@
 
 #define CHAT_TAG			"\x04[KF]\x01"
 
+// !top10
+#define TOP_RANKS			10		// show every player ranked this or better
+#define TOP_COOLDOWN		3.0		// seconds between queries per player
+#define TOP_PANEL_TIME		20		// seconds the panel stays up
+#define TOP_NAME_LEN		20		// name characters shown in the panel
+
 static const char g_sPerkKeys[PERK_COUNT][] =
 {
 	"medic", "support", "commando", "sharpshooter", "berserker", "firebug", "demolitions",
@@ -359,6 +365,8 @@ int g_iPinVictim[MAXPLAYERS + 1];		// userid of the survivor this SI was pinning
 float g_fLastSaveTime[MAXPLAYERS + 1];	// per pinned survivor, so one rescue isn't credited twice
 
 // ---- State ----
+float g_fTop10Time[MAXPLAYERS + 1];	// engine time of the last !top10 query (cooldown)
+
 bool g_bLateLoad;
 bool g_bLeftStartArea;
 Database g_hDB;
@@ -450,6 +458,7 @@ public void OnPluginStart()
 
 	RegConsoleCmd("sm_perkstats", Cmd_PerkStats, "Show perk progress. Usage: sm_perkstats [target]");
 	RegConsoleCmd("sm_kfstats", Cmd_KFStats, "Show all tracked statistics. Usage: sm_kfstats [target]");
+	RegConsoleCmd("sm_top10", Cmd_Top10, "Show the players with the highest perk levels. Usage: sm_top10 [survivor|infected]");
 	RegAdminCmd("sm_kf_setstat", Cmd_SetStat, ADMFLAG_ROOT, "Set a perk or named stat. Usage: sm_kf_setstat <target> <perk|stat> <value>");
 	RegAdminCmd("sm_kf_reload", Cmd_Reload, ADMFLAG_CONFIG, "Reload configs/kf_perks.cfg");
 
@@ -764,6 +773,7 @@ void ResetClient(int client)
 	g_bDirty[client] = false;
 	g_bChangedThisRound[client] = false;
 	g_sAuth[client][0] = '\0';
+	g_fTop10Time[client] = 0.0;
 	g_iShotUpgrade[client] = 0;
 	g_fShotTime[client] = 0.0;
 	g_iLastWeaponRef[client] = INVALID_ENT_REFERENCE;
@@ -874,10 +884,17 @@ int CalcReqLevel(int perk, int stat)
 // A perk's level: its main stat's level, capped by its second requirement (if any).
 int CalcPerkLevel(int client, int perk)
 {
-	int level = CalcLevel(perk, g_iStat[client][perk]);
+	int reqValue = (g_iReqStat[perk] != -1) ? g_iNamedStat[client][g_iReqStat[perk]] : 0;
+	return CalcLevelFrom(perk, g_iStat[client][perk], reqValue);
+}
+
+// Same as CalcPerkLevel, from raw values (used for players who aren't online).
+int CalcLevelFrom(int perk, int stat, int reqValue)
+{
+	int level = CalcLevel(perk, stat);
 	if (g_iReqStat[perk] != -1)
 	{
-		int req = CalcReqLevel(perk, g_iNamedStat[client][g_iReqStat[perk]]);
+		int req = CalcReqLevel(perk, reqValue);
 		if (req < level)
 		{
 			level = req;
@@ -2189,6 +2206,360 @@ public Action Cmd_KFStats(int client, int args)
 		ReplyToCommand(client, "    %s", line);
 	}
 	return Plugin_Handled;
+}
+
+// =====================================================================
+// !top10: players ranked by how many of the highest levels they have
+// =====================================================================
+
+enum struct TopEntry
+{
+	char auth[32];
+	char name[MAX_NAME_LENGTH];
+	int stat[PERK_COUNT];
+	int req[PERK_COUNT];		// second-requirement stat value per perk
+	int level[PERK_COUNT];
+	int hist[MAX_LEVELS + 1];	// number of perks at each level
+	bool online;				// levels come from memory, not the database
+}
+
+void GetTopRange(bool infected, int &first, int &last)
+{
+	first = infected ? FIRST_INFECTED_PERK : 0;
+	last = infected ? PERK_COUNT : SURVIVOR_PERK_COUNT;
+}
+
+public Action Cmd_Top10(int client, int args)
+{
+	bool infected = (client > 0 && IsClientInGame(client) && GetClientTeam(client) == TEAM_INFECTED);
+	if (args >= 1)
+	{
+		char arg[16];
+		GetCmdArg(1, arg, sizeof(arg));
+		if (StrContains("infected", arg, false) == 0)
+		{
+			infected = true;
+		}
+		else if (StrContains("survivors", arg, false) == 0)
+		{
+			infected = false;
+		}
+		else
+		{
+			PrintToConsole(client, "[KF] Usage: sm_top10 [survivor|infected]");
+			return Plugin_Handled;
+		}
+	}
+
+	if (g_hDB == null)
+	{
+		PrintToConsole(client, "[KF] The stats database isn't connected.");
+		return Plugin_Handled;
+	}
+
+	float now = GetEngineTime();
+	if (client > 0 && g_fTop10Time[client] > 0.0 && now - g_fTop10Time[client] < TOP_COOLDOWN)
+	{
+		return Plugin_Handled;
+	}
+	g_fTop10Time[client] = now;
+
+	int first, last;
+	GetTopRange(infected, first, last);
+
+	// Second-requirement stat names for the perks in this list.
+	char inList[256], escName[64];
+	inList[0] = '\0';
+	for (int p = first; p < last; p++)
+	{
+		if (g_iReqStat[p] != -1)
+		{
+			g_hDB.Escape(g_sStatNames[g_iReqStat[p]], escName, sizeof(escName));
+			Format(inList, sizeof(inList), "%s%s'%s'", inList, inList[0] != '\0' ? ", " : "", escName);
+		}
+	}
+	if (inList[0] == '\0')
+	{
+		strcopy(inList, sizeof(inList), "''");
+	}
+
+	char query[384];
+	Transaction txn = new Transaction();
+	txn.AddQuery("SELECT steamid, name FROM kf_players");
+	FormatEx(query, sizeof(query), "SELECT steamid, perk, stat FROM kf_perk_stats WHERE perk >= %d AND perk < %d", first, last);
+	txn.AddQuery(query);
+	FormatEx(query, sizeof(query), "SELECT steamid, stat, value FROM kf_stats WHERE stat IN (%s)", inList);
+	txn.AddQuery(query);
+
+	int userid = (client > 0) ? GetClientUserId(client) : 0;
+	g_hDB.Execute(txn, OnTop10Loaded, OnTop10Failed, (userid << 1) | (infected ? 1 : 0));
+	return Plugin_Handled;
+}
+
+// Returns the client a !top10 reply goes to: 0 = server console, -1 = gone.
+int GetTopReplyClient(int data)
+{
+	int userid = data >> 1;
+	if (userid == 0)
+	{
+		return 0;
+	}
+	int client = GetClientOfUserId(userid);
+	return client > 0 ? client : -1;
+}
+
+public void OnTop10Failed(Database db, any data, int numQueries, const char[] error, int failIndex, any[] queryData)
+{
+	LogError("!top10 query failed (query %d): %s", failIndex, error);
+	int client = GetTopReplyClient(data);
+	if (client != -1)
+	{
+		PrintToConsole(client, "[KF] Couldn't load the top 10, try again later.");
+	}
+}
+
+// Index of the entry for a steamid, creating it if needed.
+int GetTopEntry(ArrayList list, StringMap index, const char[] auth)
+{
+	int i;
+	if (index.GetValue(auth, i))
+	{
+		return i;
+	}
+	TopEntry e;
+	strcopy(e.auth, sizeof(e.auth), auth);
+	strcopy(e.name, sizeof(e.name), auth);
+	i = list.PushArray(e);
+	index.SetValue(auth, i);
+	return i;
+}
+
+public void OnTop10Loaded(Database db, any data, int numQueries, DBResultSet[] results, any[] queryData)
+{
+	int client = GetTopReplyClient(data);
+	if (client == -1)
+	{
+		return;
+	}
+	bool infected = (data & 1) != 0;
+	int first, last;
+	GetTopRange(infected, first, last);
+
+	ArrayList list = new ArrayList(sizeof(TopEntry));
+	StringMap index = new StringMap();
+	TopEntry e;
+	char auth[32], statName[64];
+
+	while (results[0].FetchRow())
+	{
+		results[0].FetchString(0, auth, sizeof(auth));
+		int i = GetTopEntry(list, index, auth);
+		list.GetArray(i, e);
+		results[0].FetchString(1, e.name, sizeof(e.name));
+		list.SetArray(i, e);
+	}
+
+	while (results[1].FetchRow())
+	{
+		results[1].FetchString(0, auth, sizeof(auth));
+		int perk = results[1].FetchInt(1);
+		if (perk < first || perk >= last)
+		{
+			continue;
+		}
+		int i = GetTopEntry(list, index, auth);
+		list.GetArray(i, e);
+		e.stat[perk] = results[1].FetchInt(2);
+		list.SetArray(i, e);
+	}
+
+	while (results[2].FetchRow())
+	{
+		results[2].FetchString(0, auth, sizeof(auth));
+		results[2].FetchString(1, statName, sizeof(statName));
+		int stat = FindStatByName(statName);
+		if (stat == -1)
+		{
+			continue;
+		}
+		int i = GetTopEntry(list, index, auth);
+		list.GetArray(i, e);
+		for (int p = first; p < last; p++)
+		{
+			if (g_iReqStat[p] == stat)
+			{
+				e.req[p] = results[2].FetchInt(2);
+			}
+		}
+		list.SetArray(i, e);
+	}
+
+	// Online players: their newest progress may not be saved yet.
+	for (int c = 1; c <= MaxClients; c++)
+	{
+		if (!IsClientInGame(c) || IsFakeClient(c) || !g_bLoaded[c] || g_sAuth[c][0] == '\0')
+		{
+			continue;
+		}
+		int i = GetTopEntry(list, index, g_sAuth[c]);
+		list.GetArray(i, e);
+		GetClientName(c, e.name, sizeof(e.name));
+		for (int p = first; p < last; p++)
+		{
+			e.level[p] = g_iLevel[c][p];
+		}
+		e.online = true;
+		list.SetArray(i, e);
+	}
+	delete index;
+
+	// Levels and histograms; drop players with nothing above level 0.
+	for (int i = list.Length - 1; i >= 0; i--)
+	{
+		list.GetArray(i, e);
+		int total = 0;
+		for (int p = first; p < last; p++)
+		{
+			if (!e.online)
+			{
+				e.level[p] = CalcLevelFrom(p, e.stat[p], e.req[p]);
+			}
+			e.hist[e.level[p]]++;
+			total += e.level[p];
+		}
+		if (total == 0)
+		{
+			list.Erase(i);
+			continue;
+		}
+		list.SetArray(i, e);
+	}
+
+	SortADTArrayCustom(list, SortTopEntries);
+	ShowTop10(client, list, infected, first, last);
+	delete list;
+}
+
+// More perks at the highest level first, then the next level down, and so on.
+int CompareTopHist(TopEntry a, TopEntry b)
+{
+	for (int lv = MAX_LEVELS; lv >= 0; lv--)
+	{
+		if (a.hist[lv] != b.hist[lv])
+		{
+			return b.hist[lv] - a.hist[lv];
+		}
+	}
+	return 0;
+}
+
+public int SortTopEntries(int index1, int index2, Handle array, Handle hndl)
+{
+	ArrayList list = view_as<ArrayList>(array);
+	TopEntry a, b;
+	list.GetArray(index1, a);
+	list.GetArray(index2, b);
+	int cmp = CompareTopHist(a, b);
+	return cmp != 0 ? cmp : strcmp(a.name, b.name, false);	// ties share a rank; order them by name
+}
+
+void ShowTop10(int client, ArrayList list, bool infected, int first, int last)
+{
+	char title[48];
+	strcopy(title, sizeof(title), infected ? "Top 10 infected" : "Top 10 survivors");
+
+	if (list.Length == 0)
+	{
+		PrintToConsole(client, "[KF] %s: nobody has a perk level yet.", title);
+		return;
+	}
+
+	Panel panel = (client > 0) ? new Panel() : null;
+	if (panel != null)
+	{
+		panel.SetTitle(title);
+	}
+	PrintToConsole(client, "[KF] %s", title);
+
+	TopEntry e, prev;
+	char levels[64], detail[512], line[128], shortName[TOP_NAME_LEN + 4];
+	int rank = 0, ownRank = 0;
+	for (int i = 0; i < list.Length; i++)
+	{
+		list.GetArray(i, e);
+		if (i == 0 || CompareTopHist(prev, e) != 0)
+		{
+			rank = i + 1;	// competition ranking: 1, 2, 2, 4
+		}
+		prev = e;
+
+		bool own = (client > 0 && StrEqual(e.auth, g_sAuth[client]));
+		if (own)
+		{
+			ownRank = rank;
+		}
+		if (rank > TOP_RANKS)
+		{
+			if (ownRank != 0 || client == 0)
+			{
+				break;
+			}
+			continue;	// keep looking for the caller's own rank
+		}
+
+		// Levels sorted high -> low, e.g. "6 6 5 3 1 0 0 0 0".
+		levels[0] = '\0';
+		for (int lv = MAX_LEVELS; lv >= 0; lv--)
+		{
+			for (int n = 0; n < e.hist[lv]; n++)
+			{
+				Format(levels, sizeof(levels), "%s%s%d", levels, levels[0] != '\0' ? " " : "", lv);
+			}
+		}
+
+		detail[0] = '\0';
+		for (int p = first; p < last; p++)
+		{
+			Format(detail, sizeof(detail), "%s%s%s %d", detail, p > first ? ", " : "", g_sPerkName[p], e.level[p]);
+		}
+		PrintToConsole(client, "  %2d. %s  [%s]  (%s)", rank, e.name, levels, detail);
+
+		if (panel != null)
+		{
+			strcopy(shortName, TOP_NAME_LEN + 1, e.name);
+			if (strlen(e.name) > TOP_NAME_LEN)
+			{
+				StrCat(shortName, sizeof(shortName), "...");
+			}
+			FormatEx(line, sizeof(line), "%d. %s - %s", rank, shortName, levels);
+			panel.DrawText(line);
+		}
+	}
+
+	if (ownRank > TOP_RANKS)
+	{
+		FormatEx(line, sizeof(line), "You: #%d", ownRank);
+		PrintToConsole(client, "  %s", line);
+		if (panel != null)
+		{
+			panel.DrawText(" ");
+			panel.DrawText(line);
+		}
+	}
+
+	if (panel != null)
+	{
+		panel.DrawText(" ");
+		panel.CurrentKey = 10;
+		panel.DrawItem("Close");
+		panel.Send(client, Top10PanelHandler, TOP_PANEL_TIME);
+		delete panel;
+	}
+}
+
+public int Top10PanelHandler(Menu menu, MenuAction action, int param1, int param2)
+{
+	return 0;
 }
 
 int FindPerkByName(const char[] name)
