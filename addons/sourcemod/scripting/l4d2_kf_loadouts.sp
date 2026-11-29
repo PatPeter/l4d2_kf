@@ -1,77 +1,144 @@
 /**
- * l4d2_kf_loadouts - Killing Floor style spawn loadouts for l4d2_kf_perks.
+ * l4d2_kf_loadouts - the !perk command for l4d2_kf_perks.
  *
- * A survivor whose selected perk is high enough level spawns with extra gear,
- * like KF1's level 5/6 starting weapons. It only reads levels through the
- * l4d2_kf_perks natives and forwards.
+ * !perk lets a survivor choose their perk and, once that perk is level 5 or
+ * higher, a "default weapon": one weapon or item they level that perk with,
+ * which they are given every time they spawn. It only reads and changes perks
+ * through the l4d2_kf_perks natives and forwards.
  *
- * Rules:
- * - The loadout is given once per life: on player_spawn, or when the player's
- *   progress finishes loading if that happens after they spawned.
- * - It only fills empty slots, so weapons a survivor brought through a map
- *   transition are never replaced. The exceptions are the Berserker machete and
- *   the Gunslinger dual pistols, which replace a single default pistol.
- * - Changing perk before leaving the start area swaps the loadout: items this
- *   plugin gave (and still held) are removed and the new perk's are given.
- *   A change after that takes effect on the next spawn.
+ * Default weapon rules:
+ * - Each survivor perk has its own choice, saved with clientprefs.
+ * - The choices are the items that perk levels with (see g_Items). Survivalist
+ *   levels on kills with anything, so it may choose any item.
+ * - Given once per life: on player_spawn, or when progress/cookies finish loading
+ *   if that happens later.
+ * - It only fills an empty slot, or replaces a single default pistol for a
+ *   secondary-slot item, so weapons carried through a map transition are kept.
+ * - Changing perk or default weapon before leaving the start area swaps it right
+ *   away (the item this plugin gave, if still held, is taken back). After that,
+ *   the change takes effect on the next spawn.
+ * - Infected get a read-only view of their perks.
  */
 #pragma semicolon 1
 #pragma newdecls required
 
 #include <sourcemod>
 #include <sdktools>
+#include <clientprefs>
 #include <l4d2_kf_perks>
 
-#define PLUGIN_VERSION	"1.0"
+#define PLUGIN_VERSION		"2.0"
 
-#define TEAM_SURVIVOR	2
-#define SLOT_COUNT		5	// 0 primary, 1 secondary, 2 throwable, 3 medkit slot, 4 pills slot
-#define SPAWN_DELAY		1.0
+#define TEAM_SURVIVOR		2
+#define TEAM_INFECTED		3
+#define SURVIVOR_PERKS		9	// Perk_Medic..Perk_Gunslinger
+#define FIRST_INFECTED_PERK	9
+#define MIN_LEVEL			5	// level needed to choose a default weapon
+#define SPAWN_DELAY			1.0
+#define CHAT_TAG			"\x04[KF]\x01"
 
-#define LF_REPLACE_PISTOL	(1 << 0)	// replace a single default pistol in the slot
-#define LF_INCENDIARY		(1 << 1)	// load the weapon with incendiary ammo
-#define LF_GIVE_TWICE		(1 << 2)	// give the item twice (two pistols = dual pistols)
-#define LF_EXPLOSIVE		(1 << 3)	// load the weapon with explosive ammo
+#define SLOT_PRIMARY		0
+#define SLOT_SECONDARY		1
+#define SLOT_THROWABLE		2
+#define SLOT_MEDKIT			3
+#define SLOT_PILLS			4
 
-#define UPGRADE_INCENDIARY	(1 << 0)
-#define UPGRADE_EXPLOSIVE	(1 << 1)
+#define IF_MELEE			(1 << 0)	// melee script name: can fail if the map doesn't allow it
+#define IF_GIVE_TWICE		(1 << 1)	// two pistols = dual pistols
 
-enum struct LoadoutEntry
+enum struct Item
 {
 	KFPerk perk;
-	int minLevel;
 	int slot;
-	char item[32];	// argument to the "give" command
+	char id[24];		// saved in the cookie
+	char give[24];		// argument to "give"
+	char name[24];
 	int flags;
 }
 
-// When several entries for the same perk and slot qualify, the one with the
-// highest minLevel wins (so level 6 items can be added later).
-LoadoutEntry g_Loadout[] =
+// The items each perk levels with (l4d2_kf_perks BuildWeaponMaps / ClassifyDamage).
+Item g_Items[] =
 {
-	{ Perk_Medic,     5, 4, "pain_pills",     0 },
-	{ Perk_Support,   5, 0, "shotgun_chrome", 0 },
-	{ Perk_Commando,  5, 0, "smg_silenced",   0 },
-	{ Perk_Berserker, 5, 1, "machete",        LF_REPLACE_PISTOL },
-	{ Perk_Firebug,   5, 0, "smg",            LF_INCENDIARY },
-	{ Perk_Demolitions,5, 0, "pumpshotgun",   LF_EXPLOSIVE },
-	{ Perk_Sharpshooter,5, 0, "sniper_scout", 0 },
-	{ Perk_Gunslinger,5, 1, "pistol",         LF_REPLACE_PISTOL | LF_GIVE_TWICE },
+	// Medic: heals, defibs, and pills/adrenaline/medkits/defibs given to teammates
+	{ Perk_Medic, SLOT_MEDKIT, "first_aid_kit", "first_aid_kit", "First Aid Kit", 0 },
+	{ Perk_Medic, SLOT_MEDKIT, "defibrillator", "defibrillator", "Defibrillator", 0 },
+	{ Perk_Medic, SLOT_PILLS, "pain_pills", "pain_pills", "Pain Pills", 0 },
+	{ Perk_Medic, SLOT_PILLS, "adrenaline", "adrenaline", "Adrenaline", 0 },
+
+	// Support: shotgun damage
+	{ Perk_Support, SLOT_PRIMARY, "pumpshotgun", "pumpshotgun", "Pump Shotgun", 0 },
+	{ Perk_Support, SLOT_PRIMARY, "shotgun_chrome", "shotgun_chrome", "Chrome Shotgun", 0 },
+	{ Perk_Support, SLOT_PRIMARY, "autoshotgun", "autoshotgun", "Tactical Shotgun", 0 },
+	{ Perk_Support, SLOT_PRIMARY, "shotgun_spas", "shotgun_spas", "SPAS Shotgun", 0 },
+
+	// Commando: SMG and rifle damage
+	{ Perk_Commando, SLOT_PRIMARY, "smg", "smg", "SMG", 0 },
+	{ Perk_Commando, SLOT_PRIMARY, "smg_silenced", "smg_silenced", "Silenced SMG", 0 },
+	{ Perk_Commando, SLOT_PRIMARY, "smg_mp5", "smg_mp5", "MP5", 0 },
+	{ Perk_Commando, SLOT_PRIMARY, "rifle", "rifle", "M16", 0 },
+	{ Perk_Commando, SLOT_PRIMARY, "rifle_ak47", "rifle_ak47", "AK-47", 0 },
+	{ Perk_Commando, SLOT_PRIMARY, "rifle_desert", "rifle_desert", "Combat Rifle", 0 },
+	{ Perk_Commando, SLOT_PRIMARY, "rifle_sg552", "rifle_sg552", "SG552", 0 },
+	{ Perk_Commando, SLOT_PRIMARY, "rifle_m60", "rifle_m60", "M60", 0 },
+
+	// Sharpshooter: the snipers (the guns mapped to Sharpshooter)
+	{ Perk_Sharpshooter, SLOT_PRIMARY, "hunting_rifle", "hunting_rifle", "Hunting Rifle", 0 },
+	{ Perk_Sharpshooter, SLOT_PRIMARY, "sniper_military", "sniper_military", "Military Sniper", 0 },
+	{ Perk_Sharpshooter, SLOT_PRIMARY, "sniper_scout", "sniper_scout", "Scout", 0 },
+	{ Perk_Sharpshooter, SLOT_PRIMARY, "sniper_awp", "sniper_awp", "AWP", 0 },
+
+	// Berserker: melee and chainsaw damage
+	{ Perk_Berserker, SLOT_SECONDARY, "baseball_bat", "baseball_bat", "Baseball Bat", IF_MELEE },
+	{ Perk_Berserker, SLOT_SECONDARY, "cricket_bat", "cricket_bat", "Cricket Bat", IF_MELEE },
+	{ Perk_Berserker, SLOT_SECONDARY, "crowbar", "crowbar", "Crowbar", IF_MELEE },
+	{ Perk_Berserker, SLOT_SECONDARY, "electric_guitar", "electric_guitar", "Electric Guitar", IF_MELEE },
+	{ Perk_Berserker, SLOT_SECONDARY, "fireaxe", "fireaxe", "Fire Axe", IF_MELEE },
+	{ Perk_Berserker, SLOT_SECONDARY, "frying_pan", "frying_pan", "Frying Pan", IF_MELEE },
+	{ Perk_Berserker, SLOT_SECONDARY, "golfclub", "golfclub", "Golf Club", IF_MELEE },
+	{ Perk_Berserker, SLOT_SECONDARY, "katana", "katana", "Katana", IF_MELEE },
+	{ Perk_Berserker, SLOT_SECONDARY, "knife", "knife", "Knife", IF_MELEE },
+	{ Perk_Berserker, SLOT_SECONDARY, "machete", "machete", "Machete", IF_MELEE },
+	{ Perk_Berserker, SLOT_SECONDARY, "tonfa", "tonfa", "Nightstick", IF_MELEE },
+	{ Perk_Berserker, SLOT_SECONDARY, "pitchfork", "pitchfork", "Pitchfork", IF_MELEE },
+	{ Perk_Berserker, SLOT_SECONDARY, "shovel", "shovel", "Shovel", IF_MELEE },
+	{ Perk_Berserker, SLOT_SECONDARY, "chainsaw", "chainsaw", "Chainsaw", 0 },
+
+	// Firebug: fire damage
+	{ Perk_Firebug, SLOT_THROWABLE, "molotov", "molotov", "Molotov", 0 },
+	{ Perk_Firebug, SLOT_MEDKIT, "upgradepack_incendiary", "upgradepack_incendiary", "Incendiary Ammo Pack", 0 },
+
+	// Demolitions: explosive damage
+	{ Perk_Demolitions, SLOT_PRIMARY, "grenade_launcher", "grenade_launcher", "Grenade Launcher", 0 },
+	{ Perk_Demolitions, SLOT_THROWABLE, "pipe_bomb", "pipe_bomb", "Pipe Bomb", 0 },
+	{ Perk_Demolitions, SLOT_MEDKIT, "upgradepack_explosive", "upgradepack_explosive", "Explosive Ammo Pack", 0 },
+
+	// Gunslinger: pistol damage
+	{ Perk_Gunslinger, SLOT_SECONDARY, "dual_pistols", "pistol", "Dual Pistols", IF_GIVE_TWICE },
+	{ Perk_Gunslinger, SLOT_SECONDARY, "pistol_magnum", "pistol_magnum", "Magnum", 0 },
+};
+
+static const char g_sPerkKeys[SURVIVOR_PERKS][] =
+{
+	"medic", "support", "commando", "sharpshooter", "berserker", "firebug", "demolitions",
+	"survivalist", "gunslinger"
 };
 
 ConVar g_cvEnabled;
 ConVar g_cvDebug;
+Cookie g_hCookie[SURVIVOR_PERKS];
 
-bool g_bGranted[MAXPLAYERS + 1];					// loadout handled for this life
-int g_iGrantedRef[MAXPLAYERS + 1][SLOT_COUNT];	// entity refs of items we gave
-bool g_bRemovedPistol[MAXPLAYERS + 1];			// we took a pistol to give a melee
+int g_iChoice[MAXPLAYERS + 1][SURVIVOR_PERKS];	// g_Items index, -1 = none
+bool g_bGranted[MAXPLAYERS + 1];				// handled for this life
+int g_iGivenRef[MAXPLAYERS + 1];				// entity ref of the item we gave
+int g_iGivenSlot[MAXPLAYERS + 1];
+bool g_bRemovedPistol[MAXPLAYERS + 1];			// we took a single pistol to make room
 bool g_bLeftStartArea;
 
 public Plugin myinfo =
 {
-	name = "[L4D2] Killing Floor Perk Loadouts",
+	name = "[L4D2] Killing Floor Perk Menu & Default Weapons",
 	author = "",
-	description = "Spawn loadouts for high level Killing Floor perks",
+	description = "!perk: choose a Killing Floor perk and, from level 5, a default spawn weapon",
 	version = PLUGIN_VERSION,
 	url = ""
 };
@@ -88,8 +155,18 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 
 public void OnPluginStart()
 {
-	CreateConVar("kf_loadouts_version", PLUGIN_VERSION, "Killing Floor Perk Loadouts version", FCVAR_NOTIFY | FCVAR_DONTRECORD);
-	g_cvEnabled = CreateConVar("kf_loadouts_enabled", "1", "Give perk spawn loadouts (also needs kf_rewards_enabled 1).", _, true, 0.0, true, 1.0);
+	CreateConVar("kf_loadouts_version", PLUGIN_VERSION, "Killing Floor perk menu & default weapons version", FCVAR_NOTIFY | FCVAR_DONTRECORD);
+	g_cvEnabled = CreateConVar("kf_loadouts_enabled", "1", "Give level 5+ survivors their chosen default weapon on spawn (also needs kf_rewards_enabled 1).", _, true, 0.0, true, 1.0);
+
+	char name[48];
+	for (int p = 0; p < SURVIVOR_PERKS; p++)
+	{
+		FormatEx(name, sizeof(name), "kf_default_weapon_%s", g_sPerkKeys[p]);
+		g_hCookie[p] = new Cookie(name, "Killing Floor default spawn weapon for this perk", CookieAccess_Private);
+	}
+
+	RegConsoleCmd("sm_perk", Cmd_Perk, "Open the perk menu.");
+	RegConsoleCmd("sm_perks", Cmd_Perk, "Open the perk menu.");
 
 	HookEvent("player_spawn", Event_PlayerSpawn);
 	HookEvent("round_start", Event_RoundStart, EventHookMode_PostNoCopy);
@@ -98,6 +175,11 @@ public void OnPluginStart()
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		ResetClient(i);
+		ResetChoices(i);
+		if (IsClientInGame(i) && AreClientCookiesCached(i))
+		{
+			OnClientCookiesCached(i);
+		}
 	}
 }
 
@@ -114,15 +196,44 @@ public void OnMapStart()
 public void OnClientDisconnect(int client)
 {
 	ResetClient(client);
+	ResetChoices(client);
 }
 
 void ResetClient(int client)
 {
 	g_bGranted[client] = false;
 	g_bRemovedPistol[client] = false;
-	for (int s = 0; s < SLOT_COUNT; s++)
+	g_iGivenRef[client] = INVALID_ENT_REFERENCE;
+	g_iGivenSlot[client] = -1;
+}
+
+void ResetChoices(int client)
+{
+	for (int p = 0; p < SURVIVOR_PERKS; p++)
 	{
-		g_iGrantedRef[client][s] = INVALID_ENT_REFERENCE;
+		g_iChoice[client][p] = -1;
+	}
+}
+
+public void OnClientCookiesCached(int client)
+{
+	if (IsFakeClient(client))
+	{
+		return;
+	}
+
+	char id[24];
+	for (int p = 0; p < SURVIVOR_PERKS; p++)
+	{
+		g_hCookie[p].Get(client, id, sizeof(id));
+		int item = FindItem(id);
+		g_iChoice[client][p] = (item != -1 && IsItemForPerk(item, p)) ? item : -1;
+	}
+
+	// The spawn timer may have run before the cookies arrived.
+	if (IsSpawnedSurvivor(client))
+	{
+		GrantDefault(client);
 	}
 }
 
@@ -137,10 +248,43 @@ void DebugPrint(int client, const char[] fmt, any ...)
 	PrintToConsole(client, "[KF loadout] %s", buffer);
 }
 
-bool IsLoadoutClient(int client)
+bool IsSpawnedSurvivor(int client)
 {
 	return client > 0 && client <= MaxClients && IsClientInGame(client) && !IsFakeClient(client)
 		&& GetClientTeam(client) == TEAM_SURVIVOR && IsPlayerAlive(client);
+}
+
+int FindItem(const char[] id)
+{
+	if (id[0] == '\0')
+	{
+		return -1;
+	}
+	for (int i = 0; i < sizeof(g_Items); i++)
+	{
+		if (StrEqual(g_Items[i].id, id))
+		{
+			return i;
+		}
+	}
+	return -1;
+}
+
+// Survivalist levels on kills with anything, so every item counts for it.
+bool IsItemForPerk(int item, int perk)
+{
+	return perk == view_as<int>(Perk_Survivalist) || g_Items[item].perk == view_as<KFPerk>(perk);
+}
+
+// The perk whose default weapon applies right now, or -1.
+int GetActivePerk(int client)
+{
+	if (!KF_IsClientLoaded(client))
+	{
+		return -1;
+	}
+	int perk = view_as<int>(KF_GetClientPerk(client));
+	return (perk >= 0 && perk < SURVIVOR_PERKS) ? perk : -1;
 }
 
 // =====================================================================
@@ -166,7 +310,7 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 		return;
 	}
 
-	// New life: refs from the previous life are gone or no longer ours to take.
+	// New life: the previous life's item is no longer ours to take back.
 	ResetClient(client);
 
 	// Delay so transition inventory and the spawn itself have settled.
@@ -178,83 +322,75 @@ public Action Timer_Spawned(Handle timer, int userid)
 	int client = GetClientOfUserId(userid);
 	if (client != 0)
 	{
-		GrantLoadout(client);
+		GrantDefault(client);
 	}
 	return Plugin_Stop;
 }
 
 public void KF_OnPerkSelected(int client, KFPerk perk)
 {
-	if (!IsLoadoutClient(client))
+	if (IsSpawnedSurvivor(client))
 	{
-		return;
+		Reapply(client);
 	}
+}
 
+// After a perk or default weapon change: swap it now in the start area,
+// otherwise on the next spawn.
+void Reapply(int client)
+{
 	if (!g_bGranted[client])
 	{
-		// Progress loaded after the spawn timer ran.
-		GrantLoadout(client);
+		GrantDefault(client);
 		return;
 	}
-
 	if (g_bLeftStartArea)
 	{
-		return;	// the new perk's loadout comes with the next spawn
+		return;
 	}
-
-	RevokeLoadout(client);
-	GrantLoadout(client);
+	RevokeDefault(client);
+	GrantDefault(client);
 }
 
 // =====================================================================
-// Loadout
+// Default weapon
 // =====================================================================
 
-void GrantLoadout(int client)
+void GrantDefault(int client)
 {
-	if (!g_cvEnabled.BoolValue || !KF_AreRewardsEnabled() || g_bGranted[client] || !IsLoadoutClient(client) || !KF_IsClientLoaded(client))
+	if (!g_cvEnabled.BoolValue || !KF_AreRewardsEnabled() || g_bGranted[client]
+		|| !IsSpawnedSurvivor(client) || !AreClientCookiesCached(client))
 	{
 		return;
 	}
 
-	KFPerk perk = KF_GetClientPerk(client);
-	if (perk == Perk_None)
+	int perk = GetActivePerk(client);
+	if (perk == -1)
 	{
-		return;
+		return;	// progress not loaded yet; KF_OnPerkSelected retries
 	}
 
 	g_bGranted[client] = true;
-	int level = KF_GetPerkLevel(client, perk);
 
-	for (int slot = 0; slot < SLOT_COUNT; slot++)
+	int item = g_iChoice[client][perk];
+	if (item == -1 || KF_GetPerkLevel(client, view_as<KFPerk>(perk)) < MIN_LEVEL)
 	{
-		int best = -1;
-		for (int i = 0; i < sizeof(g_Loadout); i++)
-		{
-			if (g_Loadout[i].perk == perk && g_Loadout[i].slot == slot && level >= g_Loadout[i].minLevel
-				&& (best == -1 || g_Loadout[i].minLevel > g_Loadout[best].minLevel))
-			{
-				best = i;
-			}
-		}
-
-		if (best != -1)
-		{
-			GiveEntry(client, best);
-		}
+		return;
 	}
+
+	GiveItem(client, item);
 }
 
-void GiveEntry(int client, int index)
+void GiveItem(int client, int item)
 {
-	int slot = g_Loadout[index].slot;
+	int slot = g_Items[item].slot;
 	int current = GetPlayerWeaponSlot(client, slot);
 
 	if (current != -1)
 	{
-		if (!(g_Loadout[index].flags & LF_REPLACE_PISTOL) || !IsSinglePistol(current))
+		if (slot != SLOT_SECONDARY || !IsSinglePistol(current))
 		{
-			DebugPrint(client, "slot %d occupied, skipping %s", slot, g_Loadout[index].item);
+			DebugPrint(client, "slot %d occupied, not giving %s", slot, g_Items[item].name);
 			return;
 		}
 
@@ -263,62 +399,49 @@ void GiveEntry(int client, int index)
 		g_bRemovedPistol[client] = true;
 	}
 
-	CheatCommand(client, "give", g_Loadout[index].item);
-	if (g_Loadout[index].flags & LF_GIVE_TWICE)
+	CheatCommand(client, "give", g_Items[item].give);
+	if (g_Items[item].flags & IF_GIVE_TWICE)
 	{
-		CheatCommand(client, "give", g_Loadout[index].item);
+		CheatCommand(client, "give", g_Items[item].give);
 	}
 
 	int weapon = GetPlayerWeaponSlot(client, slot);
 	if (weapon == -1)
 	{
 		// e.g. the map's mission file doesn't allow this melee weapon.
-		LogMessage("Could not give \"%s\" to %L", g_Loadout[index].item, client);
-		if (g_bRemovedPistol[client])
-		{
-			CheatCommand(client, "give", "pistol");
-			g_bRemovedPistol[client] = false;
-		}
+		LogMessage("Could not give \"%s\" to %L", g_Items[item].give, client);
+		PrintToChat(client, "%s Your default weapon (\x05%s\x01) isn't available on this map.", CHAT_TAG, g_Items[item].name);
+		RestorePistol(client);
 		return;
 	}
 
-	g_iGrantedRef[client][slot] = EntIndexToEntRef(weapon);
-
-	int upgrade = (g_Loadout[index].flags & LF_INCENDIARY) ? UPGRADE_INCENDIARY
-		: (g_Loadout[index].flags & LF_EXPLOSIVE) ? UPGRADE_EXPLOSIVE : 0;
-	if (upgrade != 0)
-	{
-		// Like picking up an ammo upgrade: one full magazine of special rounds.
-		int clip = GetEntProp(weapon, Prop_Send, "m_iClip1");
-		SetEntProp(weapon, Prop_Send, "m_upgradeBitVec", GetEntProp(weapon, Prop_Send, "m_upgradeBitVec") | upgrade);
-		SetEntProp(weapon, Prop_Send, "m_nUpgradedPrimaryAmmoLoaded", clip > 0 ? clip : 1);
-	}
-
-	DebugPrint(client, "gave %s (slot %d)%s", g_Loadout[index].item, slot,
-		upgrade == UPGRADE_INCENDIARY ? " with incendiary ammo" : upgrade == UPGRADE_EXPLOSIVE ? " with explosive ammo" : "");
+	g_iGivenRef[client] = EntIndexToEntRef(weapon);
+	g_iGivenSlot[client] = slot;
+	DebugPrint(client, "gave default weapon %s (slot %d)", g_Items[item].name, slot);
 }
 
-// Removes the items this plugin gave that the player still holds.
-void RevokeLoadout(int client)
+// Takes back the item this plugin gave, if the player still holds it.
+void RevokeDefault(int client)
 {
-	for (int slot = 0; slot < SLOT_COUNT; slot++)
+	int weapon = EntRefToEntIndex(g_iGivenRef[client]);
+	int slot = g_iGivenSlot[client];
+	if (weapon != INVALID_ENT_REFERENCE && slot != -1 && GetPlayerWeaponSlot(client, slot) == weapon)
 	{
-		int weapon = EntRefToEntIndex(g_iGrantedRef[client][slot]);
-		g_iGrantedRef[client][slot] = INVALID_ENT_REFERENCE;
-
-		if (weapon != INVALID_ENT_REFERENCE && GetPlayerWeaponSlot(client, slot) == weapon)
-		{
-			RemovePlayerItem(client, weapon);
-			RemoveEntity(weapon);
-		}
+		RemovePlayerItem(client, weapon);
+		RemoveEntity(weapon);
 	}
 
-	if (g_bRemovedPistol[client] && GetPlayerWeaponSlot(client, 1) == -1)
+	RestorePistol(client);
+	ResetClient(client);
+}
+
+void RestorePistol(int client)
+{
+	if (g_bRemovedPistol[client] && GetPlayerWeaponSlot(client, SLOT_SECONDARY) == -1)
 	{
 		CheatCommand(client, "give", "pistol");
 	}
 	g_bRemovedPistol[client] = false;
-	g_bGranted[client] = false;
 }
 
 bool IsSinglePistol(int weapon)
@@ -338,4 +461,271 @@ void CheatCommand(int client, const char[] command, const char[] arg)
 	SetCommandFlags(command, flags & ~FCVAR_CHEAT);
 	FakeClientCommand(client, "%s %s", command, arg);
 	SetCommandFlags(command, flags);
+}
+
+// =====================================================================
+// !perk menus
+// =====================================================================
+
+public Action Cmd_Perk(int client, int args)
+{
+	if (client == 0)
+	{
+		ReplyToCommand(client, "[KF] This command is for players only.");
+		return Plugin_Handled;
+	}
+
+	if (!KF_IsClientLoaded(client))
+	{
+		PrintToChat(client, "%s Your perk data hasn't loaded yet.", CHAT_TAG);
+		return Plugin_Handled;
+	}
+
+	if (GetClientTeam(client) == TEAM_INFECTED)
+	{
+		ShowInfectedMenu(client);
+	}
+	else
+	{
+		ShowMainMenu(client);
+	}
+	return Plugin_Handled;
+}
+
+void ShowMainMenu(int client)
+{
+	int perk = GetActivePerk(client);
+	if (perk == -1)
+	{
+		return;
+	}
+
+	char perkName[64], weapon[48], item[96];
+	KF_GetPerkName(view_as<KFPerk>(perk), perkName, sizeof(perkName));
+	int level = KF_GetPerkLevel(client, view_as<KFPerk>(perk));
+	int choice = g_iChoice[client][perk];
+	strcopy(weapon, sizeof(weapon), choice != -1 ? g_Items[choice].name : "none");
+
+	Menu menu = new Menu(MainMenuHandler);
+	menu.SetTitle("Killing Floor Perks\nPerk: %s (level %d)\nDefault weapon: %s\n ", perkName, level, weapon);
+
+	menu.AddItem("perk", "Choose perk");
+	if (level >= MIN_LEVEL)
+	{
+		menu.AddItem("weapon", "Choose default weapon");
+	}
+	else
+	{
+		FormatEx(item, sizeof(item), "Choose default weapon (%s level %d)", perkName, MIN_LEVEL);
+		menu.AddItem("weapon", item, ITEMDRAW_DISABLED);
+	}
+
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int MainMenuHandler(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Select)
+	{
+		char info[16];
+		menu.GetItem(param2, info, sizeof(info));
+		if (StrEqual(info, "perk"))
+		{
+			ShowPerkMenu(param1);
+		}
+		else
+		{
+			ShowWeaponMenu(param1);
+		}
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+void ShowPerkMenu(int client)
+{
+	int selected = GetActivePerk(client);
+	if (selected == -1)
+	{
+		return;
+	}
+
+	Menu menu = new Menu(PerkMenuHandler);
+	char name[64], info[4], item[192], progress[128];
+	KF_GetPerkName(view_as<KFPerk>(selected), name, sizeof(name));
+	menu.SetTitle("Choose perk\nSelected: %s\n ", name);
+
+	for (int p = 0; p < SURVIVOR_PERKS; p++)
+	{
+		KFPerk perk = view_as<KFPerk>(p);
+		KF_GetPerkName(perk, name, sizeof(name));
+		KF_FormatPerkProgress(client, perk, progress, sizeof(progress));
+		IntToString(p, info, sizeof(info));
+		FormatEx(item, sizeof(item), "%s%s - Lv %d  [%s]", p == selected ? "> " : "", name, KF_GetPerkLevel(client, perk), progress);
+		menu.AddItem(info, item);
+	}
+
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int PerkMenuHandler(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Select)
+	{
+		char info[4];
+		menu.GetItem(param2, info, sizeof(info));
+		KF_SelectPerk(param1, view_as<KFPerk>(StringToInt(info)));
+		if (IsClientInGame(param1))
+		{
+			ShowMainMenu(param1);
+		}
+	}
+	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
+	{
+		ShowMainMenu(param1);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+void ShowWeaponMenu(int client)
+{
+	int perk = GetActivePerk(client);
+	if (perk == -1)
+	{
+		return;
+	}
+	if (KF_GetPerkLevel(client, view_as<KFPerk>(perk)) < MIN_LEVEL)
+	{
+		ShowMainMenu(client);
+		return;
+	}
+
+	char name[64], info[8], item[64];
+	KF_GetPerkName(view_as<KFPerk>(perk), name, sizeof(name));
+	int choice = g_iChoice[client][perk];
+
+	Menu menu = new Menu(WeaponMenuHandler);
+	menu.SetTitle("%s default weapon\nGiven on spawn into an empty slot\n ", name);
+
+	menu.AddItem("-1", choice == -1 ? "> None" : "None");
+	for (int i = 0; i < sizeof(g_Items); i++)
+	{
+		if (!IsItemForPerk(i, perk))
+		{
+			continue;
+		}
+		IntToString(i, info, sizeof(info));
+		FormatEx(item, sizeof(item), "%s%s", i == choice ? "> " : "", g_Items[i].name);
+		menu.AddItem(info, item);
+	}
+
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int WeaponMenuHandler(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Select)
+	{
+		char info[8];
+		menu.GetItem(param2, info, sizeof(info));
+		SetChoice(param1, StringToInt(info));
+		if (IsClientInGame(param1))
+		{
+			ShowMainMenu(param1);
+		}
+	}
+	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
+	{
+		ShowMainMenu(param1);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+void SetChoice(int client, int item)
+{
+	int perk = GetActivePerk(client);
+	if (perk == -1 || KF_GetPerkLevel(client, view_as<KFPerk>(perk)) < MIN_LEVEL
+		|| (item != -1 && (item < 0 || item >= sizeof(g_Items) || !IsItemForPerk(item, perk))))
+	{
+		return;
+	}
+	if (item == g_iChoice[client][perk])
+	{
+		return;
+	}
+
+	g_iChoice[client][perk] = item;
+	if (AreClientCookiesCached(client))
+	{
+		g_hCookie[perk].Set(client, item != -1 ? g_Items[item].id : "");
+	}
+
+	if (item == -1)
+	{
+		PrintToChat(client, "%s Default weapon cleared.", CHAT_TAG);
+	}
+	else if (!g_bLeftStartArea || !IsSpawnedSurvivor(client))
+	{
+		PrintToChat(client, "%s Default weapon: \x05%s\x01.", CHAT_TAG, g_Items[item].name);
+	}
+	else
+	{
+		PrintToChat(client, "%s Default weapon: \x05%s\x01. You'll get it on your next spawn.", CHAT_TAG, g_Items[item].name);
+	}
+
+	if (IsSpawnedSurvivor(client))
+	{
+		Reapply(client);
+	}
+}
+
+// Infected perk = the class you spawned as, so this menu is read-only.
+void ShowInfectedMenu(int client)
+{
+	KFPerk current = KF_GetInfectedPerk(client);
+	char name[64], item[192], progress[128];
+
+	Menu menu = new Menu(InfectedMenuHandler);
+	if (current != Perk_None)
+	{
+		KF_GetPerkName(current, name, sizeof(name));
+	}
+	else
+	{
+		strcopy(name, sizeof(name), "none");
+	}
+	menu.SetTitle("Infected Perks\nCurrent: %s (your class)\n ", name);
+
+	for (int p = FIRST_INFECTED_PERK; p < view_as<int>(Perk_Count); p++)
+	{
+		KFPerk perk = view_as<KFPerk>(p);
+		KF_GetPerkName(perk, name, sizeof(name));
+		KF_FormatPerkProgress(client, perk, progress, sizeof(progress));
+		FormatEx(item, sizeof(item), "%s%s - Lv %d  [%s]", perk == current ? "> " : "", name, KF_GetPerkLevel(client, perk), progress);
+		menu.AddItem("", item, ITEMDRAW_DISABLED);
+	}
+
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int InfectedMenuHandler(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
 }

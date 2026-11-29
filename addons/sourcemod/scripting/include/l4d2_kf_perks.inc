@@ -107,6 +107,31 @@ native bool KF_AddStat(int client, const char[] name, int amount);
  */
 native bool KF_AreRewardsEnabled();
 
+/**
+ * Selects a survivor perk for the client, with the normal change rules (free in
+ * the start area, then once per round unless kf_perk_change_anytime 1). Prints
+ * the result to the client and fires KF_OnPerkSelected on a change.
+ *
+ * @param perk          Perk_Medic..Perk_Gunslinger.
+ * @return              True if the perk is now selected (also if it already was).
+ */
+native bool KF_SelectPerk(int client, KFPerk perk);
+
+/**
+ * Returns whether the client may change survivor perk right now.
+ */
+native bool KF_CanChangePerk(int client);
+
+/**
+ * Gets a perk's display name (from configs/kf_perks.cfg).
+ */
+native void KF_GetPerkName(KFPerk perk, char[] buffer, int maxlen);
+
+/**
+ * Formats the client's progress in a perk, e.g. "12,345 / 25,000 | saves 3 / 20".
+ */
+native void KF_FormatPerkProgress(int client, KFPerk perk, char[] buffer, int maxlen);
+
 public SharedPlugin __pl_l4d2_kf_perks =
 {
 	name = "l4d2_kf_perks",
@@ -131,5 +156,9 @@ public void __pl_l4d2_kf_perks_SetNTVOptional()
 	MarkNativeAsOptional("KF_GetStat");
 	MarkNativeAsOptional("KF_AddStat");
 	MarkNativeAsOptional("KF_AreRewardsEnabled");
+	MarkNativeAsOptional("KF_SelectPerk");
+	MarkNativeAsOptional("KF_CanChangePerk");
+	MarkNativeAsOptional("KF_GetPerkName");
+	MarkNativeAsOptional("KF_FormatPerkProgress");
 }
 #endif

@@ -411,6 +411,10 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("KF_GetStat", Native_GetStat);
 	CreateNative("KF_AddStat", Native_AddStat);
 	CreateNative("KF_AreRewardsEnabled", Native_AreRewardsEnabled);
+	CreateNative("KF_SelectPerk", Native_SelectPerk);
+	CreateNative("KF_CanChangePerk", Native_CanChangePerk);
+	CreateNative("KF_GetPerkName", Native_GetPerkName);
+	CreateNative("KF_FormatPerkProgress", Native_FormatPerkProgress);
 	RegPluginLibrary("l4d2_kf_perks");
 
 	g_bLateLoad = late;
@@ -444,8 +448,6 @@ public void OnPluginStart()
 	BuildWeaponMaps();
 	LoadPerkConfig();
 
-	RegConsoleCmd("sm_perk", Cmd_Perk, "Open the perk menu.");
-	RegConsoleCmd("sm_perks", Cmd_Perk, "Open the perk menu.");
 	RegConsoleCmd("sm_perkstats", Cmd_PerkStats, "Show perk progress. Usage: sm_perkstats [target]");
 	RegConsoleCmd("sm_kfstats", Cmd_KFStats, "Show all tracked statistics. Usage: sm_kfstats [target]");
 	RegAdminCmd("sm_kf_setstat", Cmd_SetStat, ADMFLAG_ROOT, "Set a perk or named stat. Usage: sm_kf_setstat <target> <perk|stat> <value>");
@@ -1927,17 +1929,22 @@ bool CanChangePerk(int client)
 	return g_cvChangeAnytime.BoolValue || !g_bLeftStartArea || !g_bChangedThisRound[client];
 }
 
-void SelectPerk(int client, int perk)
+// Returns true if the perk is now selected (including when it already was).
+bool SelectPerk(int client, int perk)
 {
-	if (perk < 0 || perk >= SURVIVOR_PERK_COUNT || perk == g_iSelected[client])
+	if (perk < 0 || perk >= SURVIVOR_PERK_COUNT || !g_bLoaded[client])
 	{
-		return;
+		return false;
+	}
+	if (perk == g_iSelected[client])
+	{
+		return true;
 	}
 
 	if (!CanChangePerk(client))
 	{
 		PrintToChat(client, "%s You already changed perk this round. Wait for the next round.", CHAT_TAG);
-		return;
+		return false;
 	}
 
 	if (g_bLeftStartArea)
@@ -1953,29 +1960,12 @@ void SelectPerk(int client, int perk)
 	Call_PushCell(client);
 	Call_PushCell(perk);
 	Call_Finish();
+	return true;
 }
 
 // =====================================================================
 // Commands & menu
 // =====================================================================
-
-public Action Cmd_Perk(int client, int args)
-{
-	if (client == 0)
-	{
-		ReplyToCommand(client, "[KF] This command is for players only.");
-		return Plugin_Handled;
-	}
-
-	if (!g_bLoaded[client])
-	{
-		PrintToChat(client, "%s Your perk data hasn't loaded yet.", CHAT_TAG);
-		return Plugin_Handled;
-	}
-
-	ShowPerkMenu(client);
-	return Plugin_Handled;
-}
 
 void FormatProgress(int client, int perk, char[] buffer, int maxlen)
 {
@@ -2081,69 +2071,6 @@ void FormatBreakdown(int client, int perk, char[] buffer, int maxlen)
 		FormatNumber(g_iNamedStat[client][extra], a, sizeof(a));
 		Format(buffer, maxlen, "%s + hittable %s", buffer, a);
 	}
-}
-
-void ShowPerkMenu(int client)
-{
-	if (GetClientTeam(client) == TEAM_INFECTED)
-	{
-		ShowInfectedPerkMenu(client);
-		return;
-	}
-
-	Menu menu = new Menu(PerkMenuHandler);
-	menu.SetTitle("Killing Floor Perks\nSelected: %s\n ", g_sPerkName[g_iSelected[client]]);
-
-	char info[4], item[128], progress[96];
-	for (int p = 0; p < SURVIVOR_PERK_COUNT; p++)
-	{
-		IntToString(p, info, sizeof(info));
-		FormatProgress(client, p, progress, sizeof(progress));
-		Format(item, sizeof(item), "%s%s - Lv %d  [%s]",
-			p == g_iSelected[client] ? "> " : "", g_sPerkName[p], g_iLevel[client][p], progress);
-		menu.AddItem(info, item);
-	}
-
-	menu.Display(client, MENU_TIME_FOREVER);
-}
-
-// Infected perk = the class you spawned as, so this menu is read-only.
-void ShowInfectedPerkMenu(int client)
-{
-	int current = GetClientInfectedPerk(client);
-
-	Menu menu = new Menu(PerkMenuHandler);
-	menu.SetTitle("Infected Perks\nCurrent: %s (your class)\n ", current != -1 ? g_sPerkName[current] : "none");
-
-	char item[160], progress[96];
-	for (int p = FIRST_INFECTED_PERK; p < PERK_COUNT; p++)
-	{
-		FormatProgress(client, p, progress, sizeof(progress));
-		Format(item, sizeof(item), "%s%s - Lv %d  [%s]",
-			p == current ? "> " : "", g_sPerkName[p], g_iLevel[client][p], progress);
-		menu.AddItem("", item, ITEMDRAW_DISABLED);
-	}
-
-	menu.Display(client, MENU_TIME_FOREVER);
-}
-
-public int PerkMenuHandler(Menu menu, MenuAction action, int param1, int param2)
-{
-	if (action == MenuAction_Select)
-	{
-		char info[4];
-		menu.GetItem(param2, info, sizeof(info));
-		SelectPerk(param1, StringToInt(info));
-		if (IsClientInGame(param1))
-		{
-			ShowPerkMenu(param1);
-		}
-	}
-	else if (action == MenuAction_End)
-	{
-		delete menu;
-	}
-	return 0;
 }
 
 public Action Cmd_PerkStats(int client, int args)
@@ -2661,4 +2588,38 @@ public any Native_AddStat(Handle plugin, int numParams)
 	}
 	AddNamedStat(client, stat, GetNativeCell(3));
 	return true;
+}
+
+public any Native_SelectPerk(Handle plugin, int numParams)
+{
+	int client = GetNativeClient(1);
+	int perk = GetNativeCell(2);
+	if (perk < 0 || perk >= SURVIVOR_PERK_COUNT)
+	{
+		ThrowNativeError(SP_ERROR_NATIVE, "Invalid survivor perk %d", perk);
+	}
+	return SelectPerk(client, perk);
+}
+
+public any Native_CanChangePerk(Handle plugin, int numParams)
+{
+	int client = GetNativeClient(1);
+	return g_bLoaded[client] && CanChangePerk(client);
+}
+
+public any Native_GetPerkName(Handle plugin, int numParams)
+{
+	int perk = GetNativePerk(1);
+	SetNativeString(2, g_sPerkName[perk], GetNativeCell(3));
+	return 0;
+}
+
+public any Native_FormatPerkProgress(Handle plugin, int numParams)
+{
+	int client = GetNativeClient(1);
+	int perk = GetNativePerk(2);
+	char buffer[128];
+	FormatProgress(client, perk, buffer, sizeof(buffer));
+	SetNativeString(3, buffer, GetNativeCell(4));
+	return 0;
 }
