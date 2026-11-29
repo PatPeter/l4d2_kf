@@ -55,6 +55,11 @@
  * primary weapon: the primary held 1.5 s after spawning (after any default
  * weapon from l4d2_kf_loadouts) and any primary picked up before leaving the
  * start area. The laser stays on the weapon, like a laser sight upgrade.
+ *
+ * Firebug / Demolitions: an incendiary ammo pack deployed by a level 3+ Firebug,
+ * or an explosive ammo pack deployed by a level 3+ Demolitions, never runs out:
+ * any survivor can use it any number of times, and it stays until the map ends.
+ * The deployer's selected perk and level are checked when the pack is put down.
  */
 #pragma semicolon 1
 #pragma newdecls required
@@ -88,6 +93,10 @@
 #define SHARPSHOOTER_LASER_LEVEL	6
 #define UPGRADE_LASER			(1 << 2)	// m_upgradeBitVec laser sight bit
 #define LASER_SPAWN_DELAY		1.5		// after l4d2_kf_loadouts' 1.0 s default weapon
+
+#define INFINITE_AMMO_PACK_LEVEL	3		// Firebug/Demolitions level for a never-ending ammo pack
+#define DEPLOY_MATCH_SECONDS		10.0	// upgrade_pack_begin -> pack spawn window
+#define DEPLOY_MATCH_DIST_SQ		(200.0 * 200.0)
 
 // Medkit heal floor by Medic level; index = level, 0 = no bonus.
 // Levels above the table use its last entry.
@@ -132,6 +141,12 @@ bool g_bLeftStartArea;
 
 float g_fSpeedSet[MAXPLAYERS + 1];	// m_flLaggedMovementValue we last set (0 = not ours)
 
+// Infinite ammo packs: deployed upgrade_ammo_* entities that never run out.
+int g_iInfinitePackRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };
+// When each client last started deploying an upgrade pack (upgrade_pack_begin), and which kind.
+float g_fDeployBegin[MAXPLAYERS + 1];
+bool g_bDeployExplosive[MAXPLAYERS + 1];
+
 public Plugin myinfo =
 {
 	name = "[L4D2] Killing Floor Perk Bonuses",
@@ -162,6 +177,7 @@ public void OnPluginStart()
 	HookEvent("witch_killed", Event_WitchKilled);
 	HookEvent("round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("player_left_start_area", Event_LeftStartArea, EventHookMode_PostNoCopy);
+	HookEventEx("upgrade_pack_begin", Event_UpgradePackBegin);
 
 	g_cvPillsDecay = FindConVar("pain_pills_decay_rate");
 
@@ -246,6 +262,7 @@ public void OnPluginEnd()
 public void OnClientPutInServer(int client)
 {
 	g_fSpeedSet[client] = 0.0;
+	g_fDeployBegin[client] = 0.0;
 	g_iHeldMedicLevel[client] = 0;
 	SDKHook(client, SDKHook_WeaponEquipPost, OnWeaponEquipPost);
 	g_fSentCrawlSpeed[client] = 0.0;
@@ -650,6 +667,11 @@ public void OnEntityCreated(int entity, const char[] classname)
 	{
 		SDKHook(entity, SDKHook_SpawnPost, OnWitchSpawnPost);
 	}
+	else if (StrEqual(classname, "upgrade_ammo_incendiary") || StrEqual(classname, "upgrade_ammo_explosive"))
+	{
+		g_iInfinitePackRef[entity] = INVALID_ENT_REFERENCE;
+		SDKHook(entity, SDKHook_SpawnPost, OnAmmoPackSpawnPost);
+	}
 }
 
 public void OnEntityDestroyed(int entity)
@@ -998,4 +1020,116 @@ void UpdatePerkSpeed(int client)
 		DebugPrint(client, "perk movement speed x%.3f", want);
 	}
 	g_fSpeedSet[client] = want != 1.0 ? want : 0.0;
+}
+
+// =====================================================================
+// Firebug / Demolitions: infinite ammo packs
+// =====================================================================
+
+public void Event_UpgradePackBegin(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client <= 0 || !IsClientInGame(client))
+	{
+		return;
+	}
+	int weapon = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+	char cls[48];
+	if (weapon <= MaxClients || !IsValidEntity(weapon) || !GetEntityClassname(weapon, cls, sizeof(cls)))
+	{
+		return;
+	}
+	if (StrEqual(cls, "weapon_upgradepack_incendiary") || StrEqual(cls, "weapon_upgradepack_explosive"))
+	{
+		g_fDeployBegin[client] = GetGameTime();
+		g_bDeployExplosive[client] = StrEqual(cls, "weapon_upgradepack_explosive");
+	}
+}
+
+public void OnAmmoPackSpawnPost(int entity)
+{
+	// The owner may only be set after spawn; check on the next frame.
+	RequestFrame(Frame_CheckAmmoPack, EntIndexToEntRef(entity));
+}
+
+public void Frame_CheckAmmoPack(int ref)
+{
+	int entity = EntRefToEntIndex(ref);
+	if (entity == INVALID_ENT_REFERENCE)
+	{
+		return;
+	}
+	char cls[48];
+	GetEntityClassname(entity, cls, sizeof(cls));
+	bool explosive = StrEqual(cls, "upgrade_ammo_explosive");
+
+	int deployer = FindPackDeployer(entity, explosive);
+	if (deployer <= 0 || !KF_AreRewardsEnabled() || IsFakeClient(deployer) || !KF_IsClientLoaded(deployer))
+	{
+		return;
+	}
+	KFPerk perk = explosive ? Perk_Demolitions : Perk_Firebug;
+	int level = KF_GetPerkLevel(deployer, perk);
+	if (KF_GetClientPerk(deployer) != perk || level < INFINITE_AMMO_PACK_LEVEL)
+	{
+		return;
+	}
+	if (!HasEntProp(entity, Prop_Send, "m_iUsedBySurvivorsMask"))
+	{
+		LogError("%s has no m_iUsedBySurvivorsMask; infinite ammo packs are disabled.", cls);
+		return;
+	}
+	g_iInfinitePackRef[entity] = ref;
+	SetEntProp(entity, Prop_Send, "m_iUsedBySurvivorsMask", 0);
+	SDKHook(entity, SDKHook_Use, OnAmmoPackUse);
+	DebugPrint(deployer, "infinite %s ammo pack (%s level %d)", explosive ? "explosive" : "incendiary",
+		explosive ? "Demolitions" : "Firebug", level);
+}
+
+// The deployer: the pack's owner if the game sets one, otherwise the nearest
+// survivor who started deploying the same kind of pack in the last few seconds.
+int FindPackDeployer(int entity, bool explosive)
+{
+	int owner = GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity");
+	if (owner > 0 && owner <= MaxClients && IsClientInGame(owner))
+	{
+		return owner;
+	}
+
+	float pos[3], other[3];
+	GetEntPropVector(entity, Prop_Send, "m_vecOrigin", pos);
+	float now = GetGameTime();
+	int best = 0;
+	float bestDist = DEPLOY_MATCH_DIST_SQ;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || GetClientTeam(i) != TEAM_SURVIVOR || g_fDeployBegin[i] <= 0.0
+			|| now - g_fDeployBegin[i] > DEPLOY_MATCH_SECONDS || g_bDeployExplosive[i] != explosive)
+		{
+			continue;
+		}
+		GetClientAbsOrigin(i, other);
+		float dist = GetVectorDistance(pos, other, true);
+		if (dist <= bestDist)
+		{
+			bestDist = dist;
+			best = i;
+		}
+	}
+	if (best > 0)
+	{
+		g_fDeployBegin[best] = 0.0;
+	}
+	return best;
+}
+
+// Clear the used-by mask before the game checks it, so nobody is ever "already
+// used" and the pack is never counted as used up.
+public Action OnAmmoPackUse(int entity, int activator, int caller, UseType type, float value)
+{
+	if (g_iInfinitePackRef[entity] == EntIndexToEntRef(entity) && KF_AreRewardsEnabled())
+	{
+		SetEntProp(entity, Prop_Send, "m_iUsedBySurvivorsMask", 0);
+	}
+	return Plugin_Continue;
 }
