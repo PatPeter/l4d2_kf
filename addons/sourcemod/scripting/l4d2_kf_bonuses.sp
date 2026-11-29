@@ -55,7 +55,7 @@
  * plugin sets a different value, that value is left alone until it goes back to 1.0.
  *
  * Berserker: +2.5% movement speed per level, levels 1-6 (level 6 = +15%), while
- * a melee weapon (weapon_melee) is the active weapon, like CS:S knives.
+ * a melee weapon (weapon_melee) or the chainsaw is the active weapon, like CS:S knives.
  * Gunslinger: the same while a pistol, dual pistols or the magnum is the active
  * weapon. Same mechanism as the Medic speed bonus.
  *
@@ -1199,6 +1199,13 @@ void RestoreCrawlSpeed()
 // =====================================================================
 
 // Movement multiplier from the client's selected perk (1.0 = none).
+bool IsChainsaw(int entity)
+{
+	char cls[32];
+	return entity > MaxClients && IsValidEntity(entity) && GetEntityClassname(entity, cls, sizeof(cls))
+		&& StrEqual(cls, "weapon_chainsaw");
+}
+
 float GetPerkSpeed(int client)
 {
 	if (!KF_AreRewardsEnabled() || IsFakeClient(client) || GetClientTeam(client) != TEAM_SURVIVOR
@@ -1219,7 +1226,7 @@ float GetPerkSpeed(int client)
 		return 1.0 + MEDIC_SPEED_PER_LEVEL * float(level);
 	}
 	int active = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
-	if ((perk == Perk_Berserker && IsMeleeWeapon(active))
+	if ((perk == Perk_Berserker && (IsMeleeWeapon(active) || IsChainsaw(active)))
 		|| (perk == Perk_Gunslinger && IsPistolKind(GetMagKind(active))))
 	{
 		int level = KF_GetPerkLevel(client, perk);
