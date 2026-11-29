@@ -15,7 +15,8 @@ The Firebug and Demolitions ladders (10,000 … 3,500,000) are intentionally low
 ## Build & deploy
 
 ```
-./build.sh                 # compile, then push to the local L4D2 server
+./build.sh                 # compile, push to the local L4D2 server, reload all 3 plugins
+./build.sh --no-reload     # compile and push, don't reload
 ./build.sh --no-push       # compile only -> addons/sourcemod/plugins/l4d2_kf_perks.smx
 ./build.sh --force-config  # also overwrite the server's configs/kf_perks.cfg
 ```
@@ -24,7 +25,7 @@ The Firebug and Demolitions ladders (10,000 … 3,500,000) are intentionally low
 - It adds the server's include directory to the include path, which supplies `sdkhooks`, `sdktools`, `left4dhooks`, etc.
 - `SERVER_SM=/path/to/addons/sourcemod` overrides the target server.
 - Pushing never overwrites an existing server-side `kf_perks.cfg` unless you pass `--force-config`.
-- Pushing does not reload the plugin. On the server, run `sm plugins reload l4d2_kf_perks` or change map.
+- Pushing then sends `sm plugins reload <plugin>` for each plugin to the server's `left4dead2` screen session (`SERVER_SCREEN` overrides), `l4d2_kf_perks` first because the others use its natives.
 - Compiled `.smx` files are gitignored.
 
 There are no automated tests. Verify in game with `kf_debug 1`, which prints every XP gain and the perk each hit counted for to the earning player's console. `sm_kf_setstat <target> <perk> <value>` forces level changes.

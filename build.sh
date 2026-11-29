@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Compile l4d2_kf_perks (and its add-on plugins) and push them to the L4D2 server.
 #
-# Usage: ./build.sh [--no-push] [--force-config]
+# Usage: ./build.sh [--no-push] [--no-reload] [--force-config]
 #   --no-push       Only compile into addons/sourcemod/plugins/.
+#   --no-reload     Push, but don't reload the plugins on the server.
 #   --force-config  Overwrite the server's configs/kf_perks.cfg (by default it's
 #                   only copied if the server doesn't have one yet, so tuned
 #                   thresholds aren't lost).
 #
-# Override the server location with SERVER_SM=/path/to/addons/sourcemod.
+# After pushing, every plugin is reloaded through the server's screen session
+# (l4d2_kf_perks first, since the others use its natives).
+#
+# Override the server location with SERVER_SM=/path/to/addons/sourcemod and the
+# screen session with SERVER_SCREEN=name.
 set -euo pipefail
 
 PLUGIN="l4d2_kf_perks"
@@ -16,14 +21,17 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_SM="$PROJECT_DIR/addons/sourcemod"
 SERVER_SM="${SERVER_SM:-$HOME/left4dead2/left4dead2/addons/sourcemod}"
 SERVER_ROOT="$(cd "$SERVER_SM/../../.." && pwd)"
+SERVER_SCREEN="${SERVER_SCREEN:-left4dead2}"
 
 PUSH=1
+RELOAD=1
 FORCE_CONFIG=0
 for arg in "$@"; do
 	case "$arg" in
 		--no-push) PUSH=0 ;;
+		--no-reload) RELOAD=0 ;;
 		--force-config) FORCE_CONFIG=1 ;;
-		-h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) echo "Unknown option: $arg" >&2; exit 1 ;;
 	esac
 done
@@ -69,4 +77,21 @@ else
 	echo "    configs/kf_perks.cfg kept (server copy exists; use --force-config to overwrite)"
 fi
 
-echo "==> Done. On the server: sm plugins reload $PLUGIN / l4d2_kf_loadouts / l4d2_kf_bonuses (or change map)."
+if [[ "$RELOAD" -eq 0 ]]; then
+	echo "==> Done. Not reloaded (--no-reload)."
+	exit 0
+fi
+
+if ! screen -ls 2>/dev/null | grep -q "[.]$SERVER_SCREEN[[:space:]]"; then
+	echo "==> Done, but screen session '$SERVER_SCREEN' not found: reload the plugins or change map yourself." >&2
+	exit 1
+fi
+
+# PLUGINS lists l4d2_kf_perks first, so the plugins that use its natives reload after it.
+echo "==> Reloading on screen session '$SERVER_SCREEN'"
+for P in "${PLUGINS[@]}"; do
+	screen -S "$SERVER_SCREEN" -p 0 -X stuff "sm plugins reload $P"$'\r'
+	echo "    sm plugins reload $P"
+	sleep 1
+done
+echo "==> Done."
