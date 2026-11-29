@@ -56,6 +56,12 @@
  * weapon from l4d2_kf_loadouts) and any primary picked up before leaving the
  * start area. The laser stays on the weapon, like a laser sight upgrade.
  *
+ * Firebug / Demolitions: at level 1+ the survivor spawns with one clip of
+ * incendiary (Firebug) or explosive (Demolitions) ammo in their primary weapon,
+ * once per life: the primary held 1.5 s after spawning, or the first primary
+ * picked up before leaving the start area (or when the perk is picked there).
+ * Not the M60 or grenade launcher, which can't take upgraded ammo.
+ *
  * Firebug / Demolitions: an incendiary ammo pack deployed by a level 3+ Firebug,
  * or an explosive ammo pack deployed by a level 3+ Demolitions, never runs out:
  * any survivor can use it any number of times, and it stays until the map ends.
@@ -95,6 +101,9 @@
 #define SHARPSHOOTER_LASER_LEVEL	6
 #define UPGRADE_LASER			(1 << 2)	// m_upgradeBitVec laser sight bit
 #define LASER_SPAWN_DELAY		1.5		// after l4d2_kf_loadouts' 1.0 s default weapon
+#define SPAWN_AMMO_LEVEL		1		// Firebug/Demolitions level for a clip of upgraded ammo on spawn
+#define UPGRADE_INCENDIARY		(1 << 0)	// m_upgradeBitVec incendiary ammo bit
+#define UPGRADE_EXPLOSIVE		(1 << 1)	// m_upgradeBitVec explosive ammo bit
 
 #define INFINITE_AMMO_PACK_LEVEL	3		// Firebug/Demolitions level for a never-ending ammo pack
 #define DEPLOY_MATCH_SECONDS		10.0	// upgrade_pack_begin -> pack spawn window
@@ -142,6 +151,7 @@ ConVar g_cvAllowCrawling;
 int g_iAllowCrawlingBefore;				// value to restore on unload
 
 bool g_bLeftStartArea;
+bool g_bSpawnAmmoGiven[MAXPLAYERS + 1];	// Firebug/Demolitions spawn clip given this life
 
 float g_fSpeedSet[MAXPLAYERS + 1];	// m_flLaggedMovementValue we last set (0 = not ours)
 
@@ -415,6 +425,7 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 	if (client != 0)
 	{
 		g_iHeldMedicLevel[client] = 0;
+		g_bSpawnAmmoGiven[client] = false;
 		CreateTimer(LASER_SPAWN_DELAY, Timer_SpawnLaser, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 	}
 }
@@ -429,6 +440,7 @@ public void OnWeaponEquipPost(int client, int weapon)
 	if (!g_bLeftStartArea && weapon > MaxClients && GetPlayerWeaponSlot(client, 0) == weapon)
 	{
 		GiveSharpshooterLaser(client);
+		GiveSpawnAmmo(client);
 	}
 }
 
@@ -459,6 +471,7 @@ public Action Timer_SpawnLaser(Handle timer, int userid)
 	if (client != 0)
 	{
 		GiveSharpshooterLaser(client);
+		GiveSpawnAmmo(client);
 	}
 	return Plugin_Stop;
 }
@@ -470,6 +483,57 @@ public void KF_OnPerkSelected(int client, KFPerk perk)
 	{
 		GiveSharpshooterLaser(client);
 	}
+	if (!g_bLeftStartArea && (perk == Perk_Firebug || perk == Perk_Demolitions))
+	{
+		GiveSpawnAmmo(client);
+	}
+}
+
+// Firebug/Demolitions: one clip of incendiary/explosive ammo in the primary, once per life.
+void GiveSpawnAmmo(int client)
+{
+	if (g_bSpawnAmmoGiven[client] || !KF_AreRewardsEnabled() || !IsClientInGame(client) || IsFakeClient(client)
+		|| GetClientTeam(client) != TEAM_SURVIVOR || !IsPlayerAlive(client))
+	{
+		return;
+	}
+	KFPerk perk = KF_GetClientPerk(client);
+	if ((perk != Perk_Firebug && perk != Perk_Demolitions) || KF_GetPerkLevel(client, perk) < SPAWN_AMMO_LEVEL)
+	{
+		return;
+	}
+
+	int weapon = GetPlayerWeaponSlot(client, 0);
+	if (weapon == -1 || !HasEntProp(weapon, Prop_Send, "m_upgradeBitVec")
+		|| !HasEntProp(weapon, Prop_Send, "m_nUpgradedPrimaryAmmoLoaded"))
+	{
+		return;
+	}
+	char cls[48];
+	GetEntityClassname(weapon, cls, sizeof(cls));
+	if (StrEqual(cls, "weapon_rifle_m60") || StrEqual(cls, "weapon_grenade_launcher"))
+	{
+		return;
+	}
+	int clip = GetEntProp(weapon, Prop_Send, "m_iClip1");
+	if (clip <= 0)
+	{
+		return;
+	}
+
+	int bits = GetEntProp(weapon, Prop_Send, "m_upgradeBitVec");
+	if ((bits & (UPGRADE_INCENDIARY | UPGRADE_EXPLOSIVE)) && GetEntProp(weapon, Prop_Send, "m_nUpgradedPrimaryAmmoLoaded") > 0)
+	{
+		g_bSpawnAmmoGiven[client] = true;	// already has upgraded ammo; leave it
+		return;
+	}
+	int ammoBit = perk == Perk_Firebug ? UPGRADE_INCENDIARY : UPGRADE_EXPLOSIVE;
+	bits = (bits & ~(UPGRADE_INCENDIARY | UPGRADE_EXPLOSIVE)) | ammoBit;
+	SetEntProp(weapon, Prop_Send, "m_upgradeBitVec", bits);
+	SetEntProp(weapon, Prop_Send, "m_nUpgradedPrimaryAmmoLoaded", clip);
+	g_bSpawnAmmoGiven[client] = true;
+	DebugPrint(client, "spawn clip of %s ammo (%d rounds) on primary %d",
+		perk == Perk_Firebug ? "incendiary" : "explosive", clip, weapon);
 }
 
 void GiveSharpshooterLaser(int client)
