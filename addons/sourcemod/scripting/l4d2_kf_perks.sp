@@ -181,6 +181,9 @@ enum
 	// Gunslinger: second requirement
 	Stat_GunslingerHeadshots,
 
+	// Support: second requirement (door health repaired with melee, KF1 welding points)
+	Stat_SupportDoorRepair,
+
 	// Medic: second requirement (total) and its breakdown
 	Stat_MedicSaves,
 	Stat_SavedFromSmoker,
@@ -265,6 +268,8 @@ static const char g_sStatNames[STAT_COUNT][] =
 
 	"gunslinger_headshots",
 
+	"support_door_repair",
+
 	"medic_saves", "saved_from_smoker", "saved_from_hunter", "saved_from_jockey", "saved_from_charger",
 	"revives", "ledge_saves",
 
@@ -302,6 +307,7 @@ static const int g_iDefaultBoomedThresholds[6] = { 200, 750, 4000, 12000, 25000,
 static const int g_iDefaultSavesThresholds[6] = { 20, 100, 500, 1500, 3000, 5000 };			// Medic: pin saves + revives + ledge saves
 static const int g_iDefaultHeadshotThresholds[6] = { 30, 100, 700, 2500, 5500, 8500 };		// Gunslinger: headshot hits
 static const int g_iDefaultWitchThresholds[6] = { 3, 10, 35, 120, 240, 360 };				// Commando: witch kills with SMGs/rifles (KF1 Stalkers / 10)
+static const int g_iDefaultRepairThresholds[6] = { 2000, 7000, 33500, 120000, 250000, 370000 };	// Support: door HP repaired (KF1 welding points)
 
 // ---- Config ----
 char g_sPerkName[PERK_COUNT][64];
@@ -650,6 +656,7 @@ void LoadPerkConfig()
 	SetupReq(Perk_Medic, Stat_MedicSaves, "levels_saves", "saves", g_iDefaultSavesThresholds);
 	SetupReq(Perk_Commando, Stat_CommandoWitchKills, "levels_witches", "witches", g_iDefaultWitchThresholds);
 	SetupReq(Perk_Gunslinger, Stat_GunslingerHeadshots, "levels_headshots", "headshots", g_iDefaultHeadshotThresholds);
+	SetupReq(Perk_Support, Stat_SupportDoorRepair, "levels_repair", "door repair", g_iDefaultRepairThresholds);
 
 	char path[PLATFORM_MAX_PATH];
 	BuildPath(Path_SM, path, sizeof(path), "configs/kf_perks.cfg");
@@ -2214,12 +2221,12 @@ public Action Cmd_KFStats(int client, int args)
 	// Section headers, keyed by the first stat of each group (enum order).
 	static const int groupStart[] =
 	{
-		Stat_SmokerTongue, Stat_KillsCommon, Stat_CommandoWitchKills, Stat_GunslingerHeadshots, Stat_MedicSaves, Stat_MedicHealHP,
+		Stat_SmokerTongue, Stat_KillsCommon, Stat_CommandoWitchKills, Stat_GunslingerHeadshots, Stat_SupportDoorRepair, Stat_MedicSaves, Stat_MedicHealHP,
 		Stat_DmgPumpShotgun, Stat_FireInferno, Stat_DemoPipeBomb, Stat_DmgToCommon, Stat_HsKillsCommon
 	};
 	static const char groupName[][] =
 	{
-		"Infected", "Kills", "Commando", "Gunslinger", "Saves", "Medic",
+		"Infected", "Kills", "Commando", "Gunslinger", "Support", "Saves", "Medic",
 		"Weapon damage", "Fire damage", "Explosive damage", "Damage by victim", "Headshot kills"
 	};
 

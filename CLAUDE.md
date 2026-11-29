@@ -50,6 +50,7 @@ All XP logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API
 - **Survivalist:** every kill, through the same two events. Each kill adds one `kills_*` named stat (common, each SI class, witch) and +1 to the perk.
 - **Commando:** damage as above. Its second requirement, `commando_witch_kills`, counts witches killed (killing blow, from `player_death`) with an SMG or rifle, including the M60. It replaces KF1's Stalker kills, and the default ladder is KF1's divided by 10.
 - **Gunslinger:** damage as above. Its second requirement, `gunslinger_headshots`, counts every head hit (`OnTraceAttack`, hitgroup 1) with any pistol. It's KF2-style, so the hit doesn't need to kill.
+- **Support:** shotgun damage as above. Its second requirement, `support_door_repair`, is door health repaired with melee while Support is selected (KF1 welding points, same ladder: 2000…370000). It is fed by `l4d2_kf_bonuses` through `KF_AddStat`.
 - **Medic:**
   - Points come from the `heal_success` (self-heals excluded), `defibrillator_used` and `weapon_given` events. Each source also has a named stat.
   - Its second requirement, `medic_saves`, adds together pin saves (`saved_from_*`), `revives` and `ledge_saves`:
@@ -68,7 +69,7 @@ All XP logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API
   - Bile-assist damage = common infected hitting a survivor in `g_iBiledBy`.
   - `boomer_boomed` counts survivors boomed via `player_now_it`, once per coat of bile.
   - It is the Boomer's **second requirement** (`g_iReqStat`/`levels_boomed`). `CalcPerkLevel` = min(main level, requirement level).
-- Second requirements are set up with `SetupReq()` in `LoadPerkConfig`: Boomer `levels_boomed`, Medic `levels_saves`, Commando `levels_witches`, Gunslinger `levels_headshots`.
+- Second requirements are set up with `SetupReq()` in `LoadPerkConfig`: Boomer `levels_boomed`, Medic `levels_saves`, Commando `levels_witches`, Gunslinger `levels_headshots`, Support `levels_repair`.
 
 **Named stats:** stored in `kf_stats` by **name**, so their enum order is free. Add new stats by appending to the enum and to `g_sStatNames`. Unlike perk indices, they need no migration.
 
@@ -84,7 +85,7 @@ All XP logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API
 **Rewards master switch:** `kf_rewards_enabled` (main plugin, exposed as `KF_AreRewardsEnabled()`) turns off every perk reward while XP keeps tracking. Every reward plugin must check it.
 
 **Perk bonuses (`l4d2_kf_bonuses.sp`):** separate plugin, natives only. Medic: a medkit used by a Medic (including on themselves) heals the subject to at least 85/90/95/100 hp at level 3/4/5/6+ (`g_iMedicHealTo`), applied a frame after `heal_success`, capped at max health. Does not add Medic XP.
-Support: a melee (`weapon_melee` as weapon or inflictor) hit on `prop_door_rotating`/`_checkpoint` by a Support survivor is blocked in `OnTakeDamage` and instead restores that much `m_iHealth`, capped at the health the door spawned with (`g_iDoorMaxHealth`, from `SpawnPost`). Other survivors damage doors normally.
+Support: a melee (`weapon_melee` as weapon or inflictor) hit on `prop_door_rotating`/`_checkpoint` by a Support survivor is blocked in `OnTakeDamage` and instead restores that much `m_iHealth`, capped at the health the door spawned with (`g_iDoorMaxHealth`, from `SpawnPost`). Other survivors damage doors normally. The HP restored goes to the `support_door_repair` named stat (via `KF_AddStat`), Support's second requirement.
 Medic pills: bonus temp health by level from level 0 (`g_iMedicPillsBonus`: +5/+10/+15/+20/+25 at 0-4, +35 at 5, +50 at 6+), added a frame after `pills_used`, capped at max health. Medic adrenaline: +1 s per level from level 0 (`(level + 1) * ADRENALINE_SECONDS_PER_LEVEL`, +1..+7 s), added a frame after `adrenaline_used` by extending the CountdownTimer at `m_bAdrenalineActive` - 12 (+4 duration, +8 end time). Pills/adrenaline a Medic passes (`weapon_given`) are tagged with the giver's Medic level + 1 on the entity (`g_iItemMedicLevel`), and the tag follows the item through drops/re-passes. Because the entity may be gone by the use event, each client's held tag is snapshotted on `SDKHook_WeaponEquipPost` and on `weapon_given` (`g_iHeldMedicLevel`). The user gets the bonus for the higher of their own Medic level and the item's tag.
 
 **Perk selection:** free until `player_left_start_area`, then one change per round, unless `kf_perk_change_anytime 1`.

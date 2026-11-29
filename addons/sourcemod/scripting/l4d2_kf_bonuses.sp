@@ -24,7 +24,8 @@
  * damage and instead repairs the door by the damage the hit would have done, up
  * to the health it spawned with. Broken doors can't be repaired; unbreakable
  * doors (spawned with no health) are left alone. Other survivors damage doors
- * normally.
+ * normally. The health restored is added to "support_door_repair", Support's
+ * second requirement (KF1's welding points).
  */
 #pragma semicolon 1
 #pragma newdecls required
@@ -496,7 +497,10 @@ public Action OnDoorTakeDamage(int door, int &attacker, int &inflictor, float &d
 	if (repaired > health)
 	{
 		SetEntProp(door, Prop_Data, "m_iHealth", repaired);
-		DebugPrint(attacker, "support repaired door %d: %d -> %d / %d hp", door, health, repaired, maxHealth);
+		// Support's second requirement (KF1 welding points): health actually restored.
+		KF_AddStat(attacker, "support_door_repair", repaired - health);
+		DebugPrint(attacker, "support repaired door %d: %d -> %d / %d hp (support_door_repair %d)",
+			door, health, repaired, maxHealth, KF_GetStat(attacker, "support_door_repair"));
 	}
 
 	return Plugin_Handled;
