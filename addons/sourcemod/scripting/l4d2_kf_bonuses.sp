@@ -42,6 +42,11 @@
  * is swapped to the player's value for their own movement (PreThink -> PostThink)
  * and their client is sent the same value so prediction matches.
  *
+ * Medic: +2.5% movement speed per Medic level, levels 1-6 (level 6 = +15%),
+ * while Medic is the selected perk and the survivor isn't incapacitated. Uses
+ * m_flLaggedMovementValue (networked, so client prediction matches). If another
+ * plugin sets a different value, that value is left alone until it goes back to 1.0.
+ *
  * Sharpshooter: at level 6+ the survivor spawns with a laser sight on their
  * primary weapon: the primary held 1.5 s after spawning (after any default
  * weapon from l4d2_kf_loadouts) and any primary picked up before leaving the
@@ -71,6 +76,9 @@
 #define EF_BONEMERGE_FASTCULL	0x080
 
 #define CRAWL_BONUS_PER_LEVEL	0.25	// Survivalist: +25% of survivor_crawl_speed per level
+
+#define MEDIC_SPEED_PER_LEVEL	0.025	// Medic: +2.5% movement speed per level
+#define MEDIC_SPEED_MAX_LEVEL	6
 
 #define SHARPSHOOTER_LASER_LEVEL	6
 #define UPGRADE_LASER			(1 << 2)	// m_upgradeBitVec laser sight bit
@@ -116,6 +124,8 @@ ConVar g_cvAllowCrawling;
 int g_iAllowCrawlingBefore;				// value to restore on unload
 
 bool g_bLeftStartArea;
+
+float g_fMedicSpeedSet[MAXPLAYERS + 1];	// m_flLaggedMovementValue we last set (0 = not ours)
 
 public Plugin myinfo =
 {
@@ -217,10 +227,20 @@ public void OnPluginEnd()
 	{
 		RemoveWitchGlow(ent);
 	}
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && g_fMedicSpeedSet[i] > 0.0
+			&& GetEntPropFloat(i, Prop_Send, "m_flLaggedMovementValue") == g_fMedicSpeedSet[i])
+		{
+			SetEntPropFloat(i, Prop_Send, "m_flLaggedMovementValue", 1.0);
+		}
+	}
 }
 
 public void OnClientPutInServer(int client)
 {
+	g_fMedicSpeedSet[client] = 0.0;
 	g_iHeldMedicLevel[client] = 0;
 	SDKHook(client, SDKHook_WeaponEquipPost, OnWeaponEquipPost);
 	g_fSentCrawlSpeed[client] = 0.0;
@@ -881,6 +901,8 @@ float GetSurvivalistCrawlSpeed(int client)
 
 public void OnClientPreThink(int client)
 {
+	UpdateMedicSpeed(client);
+
 	if (g_cvCrawlSpeed == null)
 	{
 		return;
@@ -920,4 +942,48 @@ void RestoreCrawlSpeed()
 		g_cvCrawlSpeed.SetFloat(g_fBaseCrawlSpeed, false, false);
 		g_bCrawlSwapped = false;
 	}
+}
+
+// =====================================================================
+// Medic movement speed
+// =====================================================================
+
+float GetMedicSpeed(int client)
+{
+	if (!KF_AreRewardsEnabled() || IsFakeClient(client) || GetClientTeam(client) != TEAM_SURVIVOR
+		|| !IsPlayerAlive(client) || GetEntProp(client, Prop_Send, "m_isIncapacitated")
+		|| !KF_IsClientLoaded(client) || KF_GetClientPerk(client) != Perk_Medic)
+	{
+		return 1.0;
+	}
+
+	int level = KF_GetPerkLevel(client, Perk_Medic);
+	if (level > MEDIC_SPEED_MAX_LEVEL)
+	{
+		level = MEDIC_SPEED_MAX_LEVEL;
+	}
+	return 1.0 + MEDIC_SPEED_PER_LEVEL * float(level);
+}
+
+void UpdateMedicSpeed(int client)
+{
+	float current = GetEntPropFloat(client, Prop_Send, "m_flLaggedMovementValue");
+
+	// Another plugin owns a different value: leave it until it is back to normal.
+	if (current != 1.0 && current != g_fMedicSpeedSet[client])
+	{
+		g_fMedicSpeedSet[client] = 0.0;
+		return;
+	}
+
+	float want = GetMedicSpeed(client);
+	if (want != current)
+	{
+		SetEntPropFloat(client, Prop_Send, "m_flLaggedMovementValue", want);
+		if (want != 1.0)
+		{
+			DebugPrint(client, "medic movement speed x%.3f", want);
+		}
+	}
+	g_fMedicSpeedSet[client] = want != 1.0 ? want : 0.0;
 }
