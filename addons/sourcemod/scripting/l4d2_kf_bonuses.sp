@@ -19,6 +19,12 @@
  * passed them: the Medic's level at the time of the pass is stored on the item
  * entity and follows it through drops, pickups and further passes. Whoever uses
  * it gets the bonus of the higher of their own Medic level and the item's.
+ *
+ * Support: a melee hit (weapon_melee) on a door from a Support survivor does no
+ * damage and instead repairs the door by the damage the hit would have done, up
+ * to the health it spawned with. Broken doors can't be repaired; unbreakable
+ * doors (spawned with no health) are left alone. Other survivors damage doors
+ * normally.
  */
 #pragma semicolon 1
 #pragma newdecls required
@@ -34,6 +40,7 @@
 #define WEPID_PAIN_PILLS	15
 #define WEPID_ADRENALINE	23
 #define ADRENALINE_SECONDS_PER_LEVEL	1.0
+#define MAX_EDICTS		2049
 
 // Medkit heal floor by Medic level; index = level, 0 = no bonus.
 // Levels above the table use its last entry.
@@ -53,6 +60,10 @@ int g_iItemMedicLevel[2049];
 // already be gone when pills_used/adrenaline_used fire, so this is
 // snapshotted on equip and on weapon_given.
 int g_iHeldMedicLevel[MAXPLAYERS + 1];
+
+// Support door repair: health each door spawned with, used as its repair cap.
+int g_iDoorRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };
+int g_iDoorMaxHealth[MAX_EDICTS];
 
 public Plugin myinfo =
 {
@@ -89,6 +100,16 @@ public void OnPluginStart()
 		if (IsClientInGame(i))
 		{
 			OnClientPutInServer(i);
+		}
+	}
+
+	// Late load: hook doors that already exist.
+	char cls[64];
+	for (int ent = MaxClients + 1; ent < GetMaxEntities() && ent < MAX_EDICTS; ent++)
+	{
+		if (IsValidEntity(ent) && GetEntityClassname(ent, cls, sizeof(cls)) && IsDoorClass(cls))
+		{
+			HookDoor(ent);
 		}
 	}
 }
@@ -403,4 +424,80 @@ public void Frame_ApplyAdrenalineBonus(DataPack pack)
 	SetEntDataFloat(client, timer + 4, total, true);
 	SetEntDataFloat(client, timer + 8, now + total, true);
 	DebugPrint(client, "medic adrenaline bonus: %.1f s -> %.1f s (+%.0f s)", remaining, total, bonus);
+}
+
+// =====================================================================
+// Support: melee repairs doors
+// =====================================================================
+
+bool IsDoorClass(const char[] cls)
+{
+	return StrEqual(cls, "prop_door_rotating") || StrEqual(cls, "prop_door_rotating_checkpoint");
+}
+
+public void OnEntityCreated(int entity, const char[] classname)
+{
+	if (entity > MaxClients && entity < MAX_EDICTS && IsDoorClass(classname))
+	{
+		SDKHook(entity, SDKHook_SpawnPost, OnDoorSpawnPost);
+	}
+}
+
+public void OnDoorSpawnPost(int entity)
+{
+	HookDoor(entity);
+}
+
+void HookDoor(int entity)
+{
+	int health = GetEntProp(entity, Prop_Data, "m_iHealth");
+	int maxHealth = GetEntProp(entity, Prop_Data, "m_iMaxHealth");
+	g_iDoorRef[entity] = EntIndexToEntRef(entity);
+	g_iDoorMaxHealth[entity] = maxHealth > health ? maxHealth : health;
+	SDKHook(entity, SDKHook_OnTakeDamage, OnDoorTakeDamage);
+}
+
+bool IsMeleeWeapon(int entity)
+{
+	char cls[32];
+	return entity > MaxClients && IsValidEntity(entity) && GetEntityClassname(entity, cls, sizeof(cls))
+		&& StrEqual(cls, "weapon_melee");
+}
+
+public Action OnDoorTakeDamage(int door, int &attacker, int &inflictor, float &damage, int &damagetype,
+	int &weapon, float damageForce[3], float damagePosition[3])
+{
+	if (attacker < 1 || attacker > MaxClients || !IsClientInGame(attacker) || IsFakeClient(attacker)
+		|| GetClientTeam(attacker) != TEAM_SURVIVOR || !KF_AreRewardsEnabled()
+		|| !KF_IsClientLoaded(attacker) || KF_GetClientPerk(attacker) != Perk_Support)
+	{
+		return Plugin_Continue;
+	}
+
+	// The melee weapon may come through as the weapon or as the inflictor.
+	if (!IsMeleeWeapon(weapon) && !IsMeleeWeapon(inflictor))
+	{
+		return Plugin_Continue;
+	}
+
+	int maxHealth = g_iDoorRef[door] == EntIndexToEntRef(door) ? g_iDoorMaxHealth[door] : 0;
+	if (maxHealth <= 0)
+	{
+		return Plugin_Continue;	// unbreakable door: nothing to repair
+	}
+
+	int health = GetEntProp(door, Prop_Data, "m_iHealth");
+	int repaired = health + RoundToCeil(damage);
+	if (repaired > maxHealth)
+	{
+		repaired = maxHealth;
+	}
+
+	if (repaired > health)
+	{
+		SetEntProp(door, Prop_Data, "m_iHealth", repaired);
+		DebugPrint(attacker, "support repaired door %d: %d -> %d / %d hp", door, health, repaired, maxHealth);
+	}
+
+	return Plugin_Handled;
 }

@@ -11,7 +11,7 @@
 set -euo pipefail
 
 PLUGIN="l4d2_kf_perks"
-PLUGINS=("l4d2_kf_perks" "l4d2_kf_loadouts" "l4d2_kf_bonuses" "l4d2_kf_doors")
+PLUGINS=("l4d2_kf_perks" "l4d2_kf_loadouts" "l4d2_kf_bonuses")
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_SM="$PROJECT_DIR/addons/sourcemod"
 SERVER_SM="${SERVER_SM:-$HOME/left4dead2/left4dead2/addons/sourcemod}"
@@ -69,4 +69,4 @@ else
 	echo "    configs/kf_perks.cfg kept (server copy exists; use --force-config to overwrite)"
 fi
 
-echo "==> Done. On the server: sm plugins reload $PLUGIN / l4d2_kf_loadouts / l4d2_kf_bonuses / l4d2_kf_doors (or change map)."
+echo "==> Done. On the server: sm plugins reload $PLUGIN / l4d2_kf_loadouts / l4d2_kf_bonuses (or change map)."
