@@ -81,6 +81,10 @@ All XP logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API
 
 **Spawn loadouts (`l4d2_kf_loadouts.sp`):** a separate plugin that only uses the natives/forwards. The `g_Loadout` table maps perk + minimum level + slot to a `give` item (highest qualifying minLevel per slot wins). Level 5+: Medic pills, Support chrome shotgun, Commando silenced SMG, Berserker machete (replaces a single default pistol), Firebug SMG with incendiary ammo, Demolitions pump shotgun with explosive ammo, Sharpshooter Scout, Gunslinger dual pistols (also replace a single default pistol; a swap restores the single pistol). Given once per life (`player_spawn` + 1 s, or on `KF_OnPerkSelected` if progress loads later), only into empty slots. A perk change before leaving the start area removes the items it gave and grants the new perk's. `kf_loadouts_enabled` toggles it; `kf_debug 1` logs grants.
 
+**Rewards master switch:** `kf_rewards_enabled` (main plugin, exposed as `KF_AreRewardsEnabled()`) turns off every perk reward while XP keeps tracking. Every reward plugin must check it.
+
+**Perk bonuses (`l4d2_kf_bonuses.sp`):** separate plugin, natives only. Medic: a medkit used by a Medic (including on themselves) heals the subject to at least 85/90/95/100 hp at level 3/4/5/6+ (`g_iMedicHealTo`), applied a frame after `heal_success`, capped at max health. Does not add Medic XP.
+
 **Perk selection:** free until `player_left_start_area`, then one change per round, unless `kf_perk_change_anytime 1`.
 
 **Items to verify in game:**
@@ -95,4 +99,5 @@ All XP logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API
 - `m_isDualWielding` on dual pistols, and whether TraceAttack reports hitgroup 1 on common infected.
 - The `weapon` string in `player_death` for a witch kill (Commando `commando_witch_kills` needs it to resolve to an SMG/rifle).
 - Loadouts: the machete on maps whose mission file doesn't list it (should fall back to the pistol and log), incendiary/explosive ammo on the Firebug SMG and Demolitions pump shotgun, that two `give pistol` calls produce dual pistols, and that the given guns have reserve ammo.
+- Medic heal bonus: that the floor sticks after `heal_success` (applied next frame) and that the HUD shows it.
 - `infected_death` `weapon_id` for each gun (headshot gun class), and whether incendiary bullets arrive as DMG_BURN (`fire_ammo_dmg`) or through the upgraded-ammo path.
