@@ -13,7 +13,7 @@
  *   +5/+10/+15/+20/+25 at levels 0-4, +35 at level 5, +50 at level 6+,
  * on top of the normal 50, capped at max health.
  *
- * Medic: adrenaline lasts +1 second per Medic level (level 6 = +6 s).
+ * Medic: adrenaline lasts +1 second per Medic level from level 0 (level 0 = +1 s, level 6 = +7 s).
  *
  * Both apply when a Medic uses the item, and when someone uses one a Medic
  * passed them: the Medic's level at the time of the pass is stored on the item
@@ -358,7 +358,7 @@ public void Event_AdrenalineUsed(Event event, const char[] name, bool dontBroadc
 	}
 
 	int tag = TakeUseLevelTag(client);
-	float bonus = float(tag - 1) * ADRENALINE_SECONDS_PER_LEVEL;
+	float bonus = float(tag) * ADRENALINE_SECONDS_PER_LEVEL;	// tag = level + 1: level 0 = +1 s
 	if (bonus <= 0.0 || !KF_AreRewardsEnabled())
 	{
 		return;
