@@ -9,8 +9,9 @@
  *   level 3 = 85, level 4 = 90, level 5 = 95, level 6+ = 100 (capped at max health).
  * A kit that would already heal higher is left alone.
  *
- * Medic: pain pills give +5 temp health per Medic level, starting at level 0
- * (level 0 = +5, level 6 = +35), on top of the normal 50, capped at max health.
+ * Medic: pain pills give bonus temp health by Medic level, from level 0:
+ *   +5/+10/+15/+20/+25 at levels 0-4, +35 at level 5, +50 at level 6+,
+ * on top of the normal 50, capped at max health.
  * It applies when a Medic takes pills, and when someone takes pills a Medic
  * passed them: the bonus is stored on the pills entity at the Medic's level
  * when passed, and follows the pills if they are dropped and picked up again.
@@ -28,11 +29,13 @@
 
 #define TEAM_SURVIVOR	2
 #define WEPID_PAIN_PILLS	15
-#define PILLS_BONUS_PER_LEVEL	5	// level 0 = +5, each level +5 more
 
 // Medkit heal floor by Medic level; index = level, 0 = no bonus.
 // Levels above the table use its last entry.
 int g_iMedicHealTo[] = { 0, 0, 0, 85, 90, 95, 100 };
+
+// Pain pills bonus temp health by Medic level; levels above the table use its last entry.
+int g_iMedicPillsBonus[] = { 5, 10, 15, 20, 25, 35, 50 };
 
 ConVar g_cvDebug;
 ConVar g_cvPillsDecay;
@@ -184,7 +187,8 @@ int GetMedicPillsBonus(int client)
 	{
 		return 0;
 	}
-	return (KF_GetPerkLevel(client, Perk_Medic) + 1) * PILLS_BONUS_PER_LEVEL;
+	int level = KF_GetPerkLevel(client, Perk_Medic);
+	return g_iMedicPillsBonus[level < sizeof(g_iMedicPillsBonus) ? level : sizeof(g_iMedicPillsBonus) - 1];
 }
 
 int GetTaggedPillsBonus(int entity)
