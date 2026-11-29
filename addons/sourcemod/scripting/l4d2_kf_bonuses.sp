@@ -41,6 +41,11 @@
  * 25% of the server's survivor_crawl_speed per level (level 6 = 2.5x). The cvar
  * is swapped to the player's value for their own movement (PreThink -> PostThink)
  * and their client is sent the same value so prediction matches.
+ *
+ * Sharpshooter: at level 6+ the survivor spawns with a laser sight on their
+ * primary weapon: the primary held 1.5 s after spawning (after any default
+ * weapon from l4d2_kf_loadouts) and any primary picked up before leaving the
+ * start area. The laser stays on the weapon, like a laser sight upgrade.
  */
 #pragma semicolon 1
 #pragma newdecls required
@@ -66,6 +71,10 @@
 #define EF_BONEMERGE_FASTCULL	0x080
 
 #define CRAWL_BONUS_PER_LEVEL	0.25	// Survivalist: +25% of survivor_crawl_speed per level
+
+#define SHARPSHOOTER_LASER_LEVEL	6
+#define UPGRADE_LASER			(1 << 2)	// m_upgradeBitVec laser sight bit
+#define LASER_SPAWN_DELAY		1.5		// after l4d2_kf_loadouts' 1.0 s default weapon
 
 // Medkit heal floor by Medic level; index = level, 0 = no bonus.
 // Levels above the table use its last entry.
@@ -106,6 +115,8 @@ float g_fSentCrawlSpeed[MAXPLAYERS + 1];	// value last sent to the client (0 = s
 ConVar g_cvAllowCrawling;
 int g_iAllowCrawlingBefore;				// value to restore on unload
 
+bool g_bLeftStartArea;
+
 public Plugin myinfo =
 {
 	name = "[L4D2] Killing Floor Perk Bonuses",
@@ -134,6 +145,8 @@ public void OnPluginStart()
 	HookEvent("adrenaline_used", Event_AdrenalineUsed);
 	HookEvent("player_spawn", Event_PlayerSpawn);
 	HookEvent("witch_killed", Event_WitchKilled);
+	HookEvent("round_start", Event_RoundStart, EventHookMode_PostNoCopy);
+	HookEvent("player_left_start_area", Event_LeftStartArea, EventHookMode_PostNoCopy);
 
 	g_cvPillsDecay = FindConVar("pain_pills_decay_rate");
 
@@ -348,6 +361,7 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 	if (client != 0)
 	{
 		g_iHeldMedicLevel[client] = 0;
+		CreateTimer(LASER_SPAWN_DELAY, Timer_SpawnLaser, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 	}
 }
 
@@ -356,6 +370,73 @@ public void OnWeaponEquipPost(int client, int weapon)
 	if (IsMedicItem(weapon))
 	{
 		g_iHeldMedicLevel[client] = GetItemTag(weapon);
+	}
+
+	if (!g_bLeftStartArea && weapon > MaxClients && GetPlayerWeaponSlot(client, 0) == weapon)
+	{
+		GiveSharpshooterLaser(client);
+	}
+}
+
+// =====================================================================
+// Sharpshooter laser sight
+// =====================================================================
+
+public void OnMapStart()
+{
+	g_bLeftStartArea = false;
+}
+
+public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
+{
+	g_bLeftStartArea = false;
+}
+
+public void Event_LeftStartArea(Event event, const char[] name, bool dontBroadcast)
+{
+	g_bLeftStartArea = true;
+}
+
+public Action Timer_SpawnLaser(Handle timer, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client != 0)
+	{
+		GiveSharpshooterLaser(client);
+	}
+	return Plugin_Stop;
+}
+
+// Picking Sharpshooter in the start area lasers the gun already held.
+public void KF_OnPerkSelected(int client, KFPerk perk)
+{
+	if (!g_bLeftStartArea && perk == Perk_Sharpshooter)
+	{
+		GiveSharpshooterLaser(client);
+	}
+}
+
+void GiveSharpshooterLaser(int client)
+{
+	if (!KF_AreRewardsEnabled() || !IsClientInGame(client) || IsFakeClient(client)
+		|| GetClientTeam(client) != TEAM_SURVIVOR || !IsPlayerAlive(client)
+		|| KF_GetClientPerk(client) != Perk_Sharpshooter
+		|| KF_GetPerkLevel(client, Perk_Sharpshooter) < SHARPSHOOTER_LASER_LEVEL)
+	{
+		return;
+	}
+
+	int weapon = GetPlayerWeaponSlot(client, 0);
+	if (weapon == -1 || !HasEntProp(weapon, Prop_Send, "m_upgradeBitVec"))
+	{
+		return;
+	}
+
+	int bits = GetEntProp(weapon, Prop_Send, "m_upgradeBitVec");
+	if (!(bits & UPGRADE_LASER))
+	{
+		SetEntProp(weapon, Prop_Send, "m_upgradeBitVec", bits | UPGRADE_LASER);
+		DebugPrint(client, "Sharpshooter laser sight on primary %d", weapon);
 	}
 }
 
