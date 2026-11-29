@@ -60,6 +60,8 @@
  * or an explosive ammo pack deployed by a level 3+ Demolitions, never runs out:
  * any survivor can use it any number of times, and it stays until the map ends.
  * The deployer's selected perk and level are checked when the pack is put down.
+ * During a finale (from finale_start / gauntlet_finale_start) each survivor can
+ * take ammo from these packs only once every 5 minutes.
  */
 #pragma semicolon 1
 #pragma newdecls required
@@ -97,6 +99,8 @@
 #define INFINITE_AMMO_PACK_LEVEL	3		// Firebug/Demolitions level for a never-ending ammo pack
 #define DEPLOY_MATCH_SECONDS		10.0	// upgrade_pack_begin -> pack spawn window
 #define DEPLOY_MATCH_DIST_SQ		(200.0 * 200.0)
+#define FINALE_PACK_COOLDOWN		300.0	// seconds between uses of an infinite pack, per survivor, in finales
+#define PACK_NEAR_DIST_SQ			(128.0 * 128.0)
 
 // Medkit heal floor by Medic level; index = level, 0 = no bonus.
 // Levels above the table use its last entry.
@@ -146,6 +150,9 @@ int g_iInfinitePackRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };
 // When each client last started deploying an upgrade pack (upgrade_pack_begin), and which kind.
 float g_fDeployBegin[MAXPLAYERS + 1];
 bool g_bDeployExplosive[MAXPLAYERS + 1];
+bool g_bFinale;								// a finale has started this round
+float g_fFinalePackUsed[MAXPLAYERS + 1];	// game time of the last infinite pack use in the finale
+float g_fPackHintAt[MAXPLAYERS + 1];		// throttle for the cooldown hint
 
 public Plugin myinfo =
 {
@@ -178,6 +185,9 @@ public void OnPluginStart()
 	HookEvent("round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("player_left_start_area", Event_LeftStartArea, EventHookMode_PostNoCopy);
 	HookEventEx("upgrade_pack_begin", Event_UpgradePackBegin);
+	HookEventEx("upgrade_pack_used", Event_UpgradePackUsed);
+	HookEventEx("finale_start", Event_FinaleStart, EventHookMode_PostNoCopy);
+	HookEventEx("gauntlet_finale_start", Event_FinaleStart, EventHookMode_PostNoCopy);
 
 	g_cvPillsDecay = FindConVar("pain_pills_decay_rate");
 
@@ -263,6 +273,8 @@ public void OnClientPutInServer(int client)
 {
 	g_fSpeedSet[client] = 0.0;
 	g_fDeployBegin[client] = 0.0;
+	g_fFinalePackUsed[client] = 0.0;
+	g_fPackHintAt[client] = 0.0;
 	g_iHeldMedicLevel[client] = 0;
 	SDKHook(client, SDKHook_WeaponEquipPost, OnWeaponEquipPost);
 	g_fSentCrawlSpeed[client] = 0.0;
@@ -426,11 +438,13 @@ public void OnWeaponEquipPost(int client, int weapon)
 
 public void OnMapStart()
 {
+	ResetFinale();
 	g_bLeftStartArea = false;
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
+	ResetFinale();
 	g_bLeftStartArea = false;
 }
 
@@ -1123,13 +1137,103 @@ int FindPackDeployer(int entity, bool explosive)
 	return best;
 }
 
+bool IsInfinitePack(int entity)
+{
+	return entity > MaxClients && entity < MAX_EDICTS && g_iInfinitePackRef[entity] != INVALID_ENT_REFERENCE
+		&& g_iInfinitePackRef[entity] == EntIndexToEntRef(entity);
+}
+
+void ResetFinale()
+{
+	g_bFinale = false;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		g_fFinalePackUsed[i] = 0.0;
+	}
+}
+
+public void Event_FinaleStart(Event event, const char[] name, bool dontBroadcast)
+{
+	g_bFinale = true;
+}
+
+// Seconds until the client can use an infinite pack again (0 = now).
+float GetFinalePackCooldown(int client)
+{
+	if (!g_bFinale || g_fFinalePackUsed[client] <= 0.0)
+	{
+		return 0.0;
+	}
+	float left = g_fFinalePackUsed[client] + FINALE_PACK_COOLDOWN - GetGameTime();
+	return left > 0.0 ? left : 0.0;
+}
+
 // Clear the used-by mask before the game checks it, so nobody is ever "already
-// used" and the pack is never counted as used up.
+// used" and the pack is never counted as used up. In a finale, a survivor still
+// on cooldown can't use it at all.
 public Action OnAmmoPackUse(int entity, int activator, int caller, UseType type, float value)
 {
-	if (g_iInfinitePackRef[entity] == EntIndexToEntRef(entity) && KF_AreRewardsEnabled())
+	if (!IsInfinitePack(entity) || !KF_AreRewardsEnabled())
 	{
-		SetEntProp(entity, Prop_Send, "m_iUsedBySurvivorsMask", 0);
+		return Plugin_Continue;
 	}
+	if (activator > 0 && activator <= MaxClients && IsClientInGame(activator))
+	{
+		float left = GetFinalePackCooldown(activator);
+		if (left > 0.0)
+		{
+			float now = GetGameTime();
+			if (now - g_fPackHintAt[activator] >= 2.0)
+			{
+				g_fPackHintAt[activator] = now;
+				int secs = RoundToCeil(left);
+				PrintHintText(activator, "Finale: you can take more ammo from this pack in %d:%02d", secs / 60, secs % 60);
+			}
+			return Plugin_Handled;
+		}
+	}
+	SetEntProp(entity, Prop_Send, "m_iUsedBySurvivorsMask", 0);
 	return Plugin_Continue;
+}
+
+// Start the finale cooldown when someone takes ammo from an infinite pack.
+public void Event_UpgradePackUsed(Event event, const char[] name, bool dontBroadcast)
+{
+	if (!g_bFinale)
+	{
+		return;
+	}
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client <= 0 || !IsClientInGame(client))
+	{
+		return;
+	}
+	int pack = event.GetInt("upgradeid");
+	if (pack <= MaxClients || !IsValidEntity(pack))
+	{
+		pack = FindNearInfinitePack(client);	// no usable upgradeid
+	}
+	if (IsInfinitePack(pack))
+	{
+		g_fFinalePackUsed[client] = GetGameTime();
+		DebugPrint(client, "finale infinite pack cooldown started (%.0f s)", FINALE_PACK_COOLDOWN);
+	}
+}
+
+int FindNearInfinitePack(int client)
+{
+	float pos[3], other[3];
+	GetClientAbsOrigin(client, pos);
+	for (int ent = MaxClients + 1; ent < MAX_EDICTS; ent++)
+	{
+		if (IsInfinitePack(ent))
+		{
+			GetEntPropVector(ent, Prop_Send, "m_vecOrigin", other);
+			if (GetVectorDistance(pos, other, true) <= PACK_NEAR_DIST_SQ)
+			{
+				return ent;
+			}
+		}
+	}
+	return -1;
 }
