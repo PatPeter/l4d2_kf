@@ -54,9 +54,10 @@
  * m_flLaggedMovementValue (networked, so client prediction matches). If another
  * plugin sets a different value, that value is left alone until it goes back to 1.0.
  *
- * Berserker: a flat +10% movement speed at every level while a melee weapon
- * (weapon_melee) is the active weapon, like CS:S knives. Same mechanism as the
- * Medic speed bonus.
+ * Berserker: +2.5% movement speed per level, levels 1-6 (level 6 = +15%), while
+ * a melee weapon (weapon_melee) is the active weapon, like CS:S knives.
+ * Gunslinger: the same while a pistol, dual pistols or the magnum is the active
+ * weapon. Same mechanism as the Medic speed bonus.
  *
  * Sharpshooter: at level 6+ the survivor spawns with a laser sight on their
  * primary weapon: the primary held 1.5 s after spawning (after any default
@@ -114,8 +115,8 @@
 #define CRAWL_BONUS_PER_LEVEL	0.25	// Gunslinger: +25% of survivor_crawl_speed per level
 
 #define MEDIC_SPEED_PER_LEVEL	0.025	// Medic: +2.5% movement speed per level
-#define MEDIC_SPEED_MAX_LEVEL	6
-#define BERSERKER_MELEE_SPEED	0.10	// Berserker: +10% movement speed with melee out
+#define SPEED_MAX_LEVEL	6
+#define WEAPON_SPEED_PER_LEVEL	0.025	// Berserker (melee out) / Gunslinger (pistol or magnum out): +2.5% per level
 
 #define SHARPSHOOTER_LASER_LEVEL	6
 #define UPGRADE_LASER			(1 << 2)	// m_upgradeBitVec laser sight bit
@@ -1211,15 +1212,22 @@ float GetPerkSpeed(int client)
 	if (perk == Perk_Medic)
 	{
 		int level = KF_GetPerkLevel(client, Perk_Medic);
-		if (level > MEDIC_SPEED_MAX_LEVEL)
+		if (level > SPEED_MAX_LEVEL)
 		{
-			level = MEDIC_SPEED_MAX_LEVEL;
+			level = SPEED_MAX_LEVEL;
 		}
 		return 1.0 + MEDIC_SPEED_PER_LEVEL * float(level);
 	}
-	if (perk == Perk_Berserker && IsMeleeWeapon(GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon")))
+	int active = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+	if ((perk == Perk_Berserker && IsMeleeWeapon(active))
+		|| (perk == Perk_Gunslinger && IsPistolKind(GetMagKind(active))))
 	{
-		return 1.0 + BERSERKER_MELEE_SPEED;
+		int level = KF_GetPerkLevel(client, perk);
+		if (level > SPEED_MAX_LEVEL)
+		{
+			level = SPEED_MAX_LEVEL;
+		}
+		return 1.0 + WEAPON_SPEED_PER_LEVEL * float(level);
 	}
 	return 1.0;
 }
