@@ -33,7 +33,11 @@
  * Each witch gets an invisible bone-merged copy of its model that carries the
  * glow; SetTransmit sends that copy only to Commandos in range.
  *
- * Survivalist: incapped crawling (needs survivor_allow_crawling 1) is faster by
+ * Crawling: while this plugin is loaded, survivor_allow_crawling is forced to 1
+ * (re-applied after configs and if anything changes it), and restored to its
+ * previous value when the plugin unloads.
+ *
+ * Survivalist: incapped crawling is faster by
  * 25% of the server's survivor_crawl_speed per level (level 6 = 2.5x). The cvar
  * is swapped to the player's value for their own movement (PreThink -> PostThink)
  * and their client is sent the same value so prediction matches.
@@ -99,6 +103,9 @@ float g_fBaseCrawlSpeed;				// the server's setting
 bool g_bCrawlSwapped;					// cvar currently holds one player's value
 float g_fSentCrawlSpeed[MAXPLAYERS + 1];	// value last sent to the client (0 = server's)
 
+ConVar g_cvAllowCrawling;
+int g_iAllowCrawlingBefore;				// value to restore on unload
+
 public Plugin myinfo =
 {
 	name = "[L4D2] Killing Floor Perk Bonuses",
@@ -137,6 +144,14 @@ public void OnPluginStart()
 		g_cvCrawlSpeed.AddChangeHook(OnCrawlSpeedChanged);
 	}
 
+	g_cvAllowCrawling = FindConVar("survivor_allow_crawling");
+	if (g_cvAllowCrawling != null)
+	{
+		g_iAllowCrawlingBefore = g_cvAllowCrawling.IntValue;
+		g_cvAllowCrawling.AddChangeHook(OnAllowCrawlingChanged);
+		ForceCrawling();
+	}
+
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (IsClientInGame(i))
@@ -166,6 +181,12 @@ public void OnPluginStart()
 
 public void OnPluginEnd()
 {
+	if (g_cvAllowCrawling != null)
+	{
+		g_cvAllowCrawling.RemoveChangeHook(OnAllowCrawlingChanged);
+		g_cvAllowCrawling.SetInt(g_iAllowCrawlingBefore);
+	}
+
 	RestoreCrawlSpeed();
 	if (g_cvCrawlSpeed != null)
 	{
@@ -728,8 +749,29 @@ public Action OnWitchGlowTransmit(int glow, int client)
 }
 
 // =====================================================================
-// Survivalist: faster incapped crawling
+// Crawling always on, and Survivalist: faster incapped crawling
 // =====================================================================
+
+public void OnConfigsExecuted()
+{
+	ForceCrawling();	// server.cfg / map configs may have turned it off
+}
+
+void ForceCrawling()
+{
+	if (g_cvAllowCrawling != null && !g_cvAllowCrawling.BoolValue)
+	{
+		g_cvAllowCrawling.SetInt(1);
+	}
+}
+
+public void OnAllowCrawlingChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	if (!convar.BoolValue)
+	{
+		convar.SetInt(1);
+	}
+}
 
 public void OnCrawlSpeedChanged(ConVar convar, const char[] oldValue, const char[] newValue)
 {
