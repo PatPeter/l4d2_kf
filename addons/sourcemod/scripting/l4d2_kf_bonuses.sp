@@ -32,6 +32,11 @@
  *   level 0 = 4 m, 1 = 8 m, 2 = 10 m, 3 = 12 m, 4 = 14 m, 5+ = 16 m.
  * Each witch gets an invisible bone-merged copy of its model that carries the
  * glow; SetTransmit sends that copy only to Commandos in range.
+ *
+ * Survivalist: incapped crawling (needs survivor_allow_crawling 1) is faster by
+ * 25% of the server's survivor_crawl_speed per level (level 6 = 2.5x). The cvar
+ * is swapped to the player's value for their own movement (PreThink -> PostThink)
+ * and their client is sent the same value so prediction matches.
  */
 #pragma semicolon 1
 #pragma newdecls required
@@ -55,6 +60,8 @@
 #define EF_NOSHADOW			0x010
 #define EF_NORECEIVESHADOW	0x040
 #define EF_BONEMERGE_FASTCULL	0x080
+
+#define CRAWL_BONUS_PER_LEVEL	0.25	// Survivalist: +25% of survivor_crawl_speed per level
 
 // Medkit heal floor by Medic level; index = level, 0 = no bonus.
 // Levels above the table use its last entry.
@@ -85,6 +92,12 @@ float g_fCommandoWitchMeters[] = { 4.0, 8.0, 10.0, 12.0, 14.0, 16.0, 16.0 };
 int g_iWitchGlowColor[3] = { 255, 64, 64 };
 int g_iWitchGlowRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };	// witch -> its glow copy
 int g_iGlowWitchRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };	// glow copy -> its witch
+
+// Survivalist crawl speed
+ConVar g_cvCrawlSpeed;
+float g_fBaseCrawlSpeed;				// the server's setting
+bool g_bCrawlSwapped;					// cvar currently holds one player's value
+float g_fSentCrawlSpeed[MAXPLAYERS + 1];	// value last sent to the client (0 = server's)
 
 public Plugin myinfo =
 {
@@ -117,6 +130,13 @@ public void OnPluginStart()
 
 	g_cvPillsDecay = FindConVar("pain_pills_decay_rate");
 
+	g_cvCrawlSpeed = FindConVar("survivor_crawl_speed");
+	if (g_cvCrawlSpeed != null)
+	{
+		g_fBaseCrawlSpeed = g_cvCrawlSpeed.FloatValue;
+		g_cvCrawlSpeed.AddChangeHook(OnCrawlSpeedChanged);
+	}
+
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (IsClientInGame(i))
@@ -146,6 +166,19 @@ public void OnPluginStart()
 
 public void OnPluginEnd()
 {
+	RestoreCrawlSpeed();
+	if (g_cvCrawlSpeed != null)
+	{
+		char base[16];
+		FloatToString(g_fBaseCrawlSpeed, base, sizeof(base));
+		for (int i = 1; i <= MaxClients; i++)
+		{
+			if (IsClientInGame(i) && !IsFakeClient(i) && g_fSentCrawlSpeed[i] != 0.0)
+			{
+				SendConVarValue(i, g_cvCrawlSpeed, base);
+			}
+		}
+	}
 	for (int ent = MaxClients + 1; ent < MAX_EDICTS; ent++)
 	{
 		RemoveWitchGlow(ent);
@@ -156,6 +189,9 @@ public void OnClientPutInServer(int client)
 {
 	g_iHeldMedicLevel[client] = 0;
 	SDKHook(client, SDKHook_WeaponEquipPost, OnWeaponEquipPost);
+	g_fSentCrawlSpeed[client] = 0.0;
+	SDKHook(client, SDKHook_PreThink, OnClientPreThink);
+	SDKHook(client, SDKHook_PostThink, OnClientPostThink);
 }
 
 public void OnAllPluginsLoaded()
@@ -689,4 +725,76 @@ public Action OnWitchGlowTransmit(int glow, int client)
 	GetClientEyePosition(client, eye);
 	GetEntPropVector(witch, Prop_Data, "m_vecAbsOrigin", pos);
 	return GetVectorDistance(eye, pos, true) <= rangeSq ? Plugin_Continue : Plugin_Handled;
+}
+
+// =====================================================================
+// Survivalist: faster incapped crawling
+// =====================================================================
+
+public void OnCrawlSpeedChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	if (!g_bCrawlSwapped)
+	{
+		g_fBaseCrawlSpeed = convar.FloatValue;	// a real change by the server/admin
+	}
+}
+
+// The client's crawl speed, or 0.0 for the server's normal value.
+float GetSurvivalistCrawlSpeed(int client)
+{
+	if (IsFakeClient(client) || GetClientTeam(client) != TEAM_SURVIVOR || !IsPlayerAlive(client)
+		|| !GetEntProp(client, Prop_Send, "m_isIncapacitated") || GetEntProp(client, Prop_Send, "m_isHangingFromLedge")
+		|| !KF_IsClientLoaded(client) || KF_GetClientPerk(client) != Perk_Survivalist || !KF_AreRewardsEnabled())
+	{
+		return 0.0;
+	}
+	int level = KF_GetPerkLevel(client, Perk_Survivalist);
+	if (level <= 0)
+	{
+		return 0.0;
+	}
+	return g_fBaseCrawlSpeed * (1.0 + CRAWL_BONUS_PER_LEVEL * float(level));
+}
+
+public void OnClientPreThink(int client)
+{
+	if (g_cvCrawlSpeed == null)
+	{
+		return;
+	}
+
+	float speed = GetSurvivalistCrawlSpeed(client);
+
+	// Keep the client's prediction in line with the server.
+	if (speed != g_fSentCrawlSpeed[client] && !IsFakeClient(client))
+	{
+		char value[16];
+		FloatToString(speed > 0.0 ? speed : g_fBaseCrawlSpeed, value, sizeof(value));
+		SendConVarValue(client, g_cvCrawlSpeed, value);
+		g_fSentCrawlSpeed[client] = speed;
+		if (speed > 0.0)
+		{
+			DebugPrint(client, "survivalist crawl speed %.1f (server %.1f)", speed, g_fBaseCrawlSpeed);
+		}
+	}
+
+	if (speed > 0.0)
+	{
+		g_bCrawlSwapped = true;
+		g_cvCrawlSpeed.SetFloat(speed, false, false);	// not replicated, no chat notice
+	}
+}
+
+public void OnClientPostThink(int client)
+{
+	RestoreCrawlSpeed();
+}
+
+void RestoreCrawlSpeed()
+{
+	if (g_bCrawlSwapped && g_cvCrawlSpeed != null)
+	{
+		g_cvCrawlSpeed.SetFloat(g_fBaseCrawlSpeed, false, false);
+		g_bCrawlSwapped = false;
+	}
 }
