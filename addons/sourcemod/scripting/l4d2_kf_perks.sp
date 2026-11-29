@@ -23,6 +23,12 @@
  * The plugin doubles as a statistics plugin: per-weapon, per-source and
  * per-attack breakdowns are saved as named stats in kf_stats (see g_sStatNames).
  *
+ * Match results are named stats too: versus map/campaign wins and losses,
+ * scavenge round/match wins and losses, coop map/campaign wins. Each versus or
+ * scavenge half also updates hidden, admin-only ratings (kf_ratings, one per
+ * mode and side: sm_kf_rating / sm_kf_ratingtop). See "Match results and hidden
+ * ratings" below. Match results and ratings need left4dhooks.
+ *
  * Level thresholds live in configs/kf_perks.cfg.
  *
  * Storage: uses the "killingfloor" entry in configs/databases.cfg if it exists,
@@ -47,8 +53,10 @@
 #include <sdktools>
 #include <sdkhooks>
 #include <l4d2_kf_perks>
+#undef REQUIRE_PLUGIN
+#include <left4dhooks>
 
-#define PLUGIN_VERSION		"2.2"
+#define PLUGIN_VERSION		"2.3"
 
 #define PERK_COUNT			16
 #define SURVIVOR_PERK_COUNT	9
@@ -254,6 +262,33 @@ enum
 	Stat_HsKillsShotgun,
 	Stat_HsKillsSniper,
 
+	// Match results (versus map/campaign, scavenge round/match, coop map/campaign)
+	Stat_VsMapWins,
+	Stat_VsMapLosses,
+	Stat_VsCampaignWins,
+	Stat_VsCampaignLosses,
+	Stat_ScavRoundWins,
+	Stat_ScavRoundLosses,
+	Stat_ScavMatchWins,
+	Stat_ScavMatchLosses,
+	Stat_CoopMapWins,
+	Stat_CoopCampaignWins,
+
+	// Survivor performance
+	Stat_SurvivorDmgTaken,
+	Stat_SurvivorIncaps,
+	Stat_SurvivorDeaths,
+	Stat_ScavCansPoured,
+
+	// Infected lives per class
+	Stat_LivesSmoker,
+	Stat_LivesBoomer,
+	Stat_LivesHunter,
+	Stat_LivesSpitter,
+	Stat_LivesJockey,
+	Stat_LivesCharger,
+	Stat_LivesTank,
+
 	STAT_COUNT
 };
 
@@ -292,8 +327,19 @@ static const char g_sStatNames[STAT_COUNT][] =
 	"dmg_to_common", "dmg_to_special", "dmg_to_witch", "dmg_to_tank",
 
 	"hs_kills_common", "hs_kills_special", "hs_kills_witch",
-	"hs_kills_pistol", "hs_kills_smg", "hs_kills_rifle", "hs_kills_shotgun", "hs_kills_sniper"
+	"hs_kills_pistol", "hs_kills_smg", "hs_kills_rifle", "hs_kills_shotgun", "hs_kills_sniper",
+
+	"vs_map_wins", "vs_map_losses", "vs_campaign_wins", "vs_campaign_losses",
+	"scav_round_wins", "scav_round_losses", "scav_match_wins", "scav_match_losses",
+	"coop_map_wins", "coop_campaign_wins",
+
+	"survivor_dmg_taken", "survivor_incaps", "survivor_deaths", "scav_cans_poured",
+
+	"lives_smoker", "lives_boomer", "lives_hunter", "lives_spitter", "lives_jockey", "lives_charger", "lives_tank"
 };
+
+// Lives stat per infected perk (index - FIRST_INFECTED_PERK)
+static const int g_iLivesStat[7] = { Stat_LivesSmoker, Stat_LivesBoomer, Stat_LivesHunter, Stat_LivesSpitter, Stat_LivesJockey, Stat_LivesCharger, Stat_LivesTank };
 
 // Survivalist kill stat per infected perk (index - FIRST_INFECTED_PERK)
 static const int g_iKillStat[7] = { Stat_KillsSmoker, Stat_KillsBoomer, Stat_KillsHunter, Stat_KillsSpitter, Stat_KillsJockey, Stat_KillsCharger, Stat_KillsTank };
@@ -363,6 +409,83 @@ int g_iBiledBy[MAXPLAYERS + 1];		// userid of the Boomer whose bile covers this 
 // ---- Medic saves ----
 int g_iPinVictim[MAXPLAYERS + 1];		// userid of the survivor this SI was pinning at its last damage (0 = none)
 float g_fLastSaveTime[MAXPLAYERS + 1];	// per pinned survivor, so one rescue isn't credited twice
+
+// ---- Match results & hidden ratings ----
+#define MODE_NONE			0
+#define MODE_COOP			1
+#define MODE_VERSUS			2
+#define MODE_SCAVENGE		3
+
+#define SIDE_SURVIVOR		0
+#define SIDE_INFECTED		1
+
+#define PARTICIPATION_MIN	0.25	// share of a half on a side to count for it
+#define HALF_MIN_SECONDS	60.0	// shorter halves (restarts) are ignored
+
+// Rating keys: (mode == scavenge ? 2 : 0) + side
+#define RATING_COUNT		4
+#define RATING_START		1500.0
+#define RATING_BOT			1500.0	// bots and not-yet-loaded players in a side's average
+#define RATING_K_NEW		40.0	// K for the first RATING_NEW_HALVES halves of a rating
+#define RATING_K			20.0
+#define RATING_NEW_HALVES	20
+#define PERF_EPSILON		1.0
+
+// Survivor performance weights per named stat (others count 0)
+#define PERF_DMG_SPECIAL	1.0		// dmg_to_special, dmg_to_tank, dmg_to_witch
+#define PERF_DMG_COMMON		0.25
+#define PERF_SAVE			100.0	// medic_saves (pin saves, revives, ledge saves)
+#define PERF_HEAL_HP		1.0
+#define PERF_DEFIB			50.0
+#define PERF_DMG_TAKEN		-0.5
+#define PERF_CAN			200.0	// scav_cans_poured
+
+static const char g_sRatingKeys[RATING_COUNT][] = { "vs_surv", "vs_inf", "scav_surv", "scav_inf" };
+
+// Average damage per life per infected class until enough lives are recorded (rough guesses).
+static const float g_fDefaultClassAvg[7] = { 15.0, 10.0, 25.0, 20.0, 20.0, 25.0, 1500.0 };
+#define CLASS_AVG_MIN_LIVES		100
+#define CLASS_AVG_MIN_LIVES_TANK	20
+
+bool g_bL4DH;
+bool g_bHalfLive;					// a versus/scavenge half is being played
+int g_iHalfMode;
+float g_fHalfStart;
+float g_fSideTime[MAXPLAYERS + 1][2];	// seconds on each side this half
+int g_iCurSide[MAXPLAYERS + 1];			// SIDE_*, -1 = neither
+float g_fSideSince[MAXPLAYERS + 1];
+int g_iMapTeam[MAXPLAYERS + 1];			// logical team (0 = A, 1 = B) played for this map / scavenge round, -1 = none
+
+bool g_bVsSurvived;					// from L4D2_OnEndVersusModeRound
+float g_fMaxFlow;
+bool g_bCampBaseValid;
+int g_iCampBase[2];					// campaign scores before this map
+bool g_bMapResultPending;
+int g_iMapWinner;					// logical team, -1 = tie
+bool g_bCampaignPending;
+int g_iCampaignWinner;
+
+int g_iHalfCans;					// scavenge: cans poured this half
+bool g_bScavBaseValid;
+int g_iScavMatchBase[2];			// m_iScavengeMatchScore when the round started
+
+float g_fRating[MAXPLAYERS + 1][RATING_COUNT];
+int g_iRatingHalves[MAXPLAYERS + 1][RATING_COUNT];
+bool g_bRatingDirty[MAXPLAYERS + 1];
+float g_fHalfSurvPerf[MAXPLAYERS + 1];	// weighted survivor contribution this half
+float g_fHalfInfPerf[MAXPLAYERS + 1];	// sum of damage / class average this half
+int g_iHalfLives[MAXPLAYERS + 1];
+
+float g_fSurvWeight[STAT_COUNT];
+int g_iStatInfClass[STAT_COUNT];		// infected class (perk - FIRST_INFECTED_PERK) of a damage stat, -1 = none
+
+int g_iClassDmg[7];					// server-wide damage and lives per class (kf_class_avg)
+int g_iClassLives[7];
+bool g_bClassLoaded;
+bool g_bClassDirty;
+
+ConVar g_cvRatingLog;
+char g_sRatingLog[PLATFORM_MAX_PATH];
 
 // ---- State ----
 float g_fTop10Time[MAXPLAYERS + 1];	// engine time of the last !top10 query (cooldown)
@@ -440,7 +563,9 @@ public void OnPluginStart()
 	g_cvDebug = CreateConVar("kf_debug", "0", "Print every XP gain to the earning player's console.", _, true, 0.0, true, 1.0);
 	g_cvAnnounce = CreateConVar("kf_announce", "0", "1 = tell players their perk and the !perk command when their progress loads.", _, true, 0.0, true, 1.0);
 	g_cvRewards = CreateConVar("kf_rewards_enabled", "1", "Master switch for perk rewards (spawn loadouts, Medic heal bonus...). 0 = perks only track progress.", _, true, 0.0, true, 1.0);
+	g_cvRatingLog = CreateConVar("kf_rating_log", "1", "Log every hidden rating update to logs/kf_ratings.log.", _, true, 0.0, true, 1.0);
 	AutoExecConfig(true, "l4d2_kf_perks");
+	BuildPath(Path_SM, g_sRatingLog, sizeof(g_sRatingLog), "logs/kf_ratings.log");
 
 	g_fwdLevelUp = new GlobalForward("KF_OnPerkLevelUp", ET_Ignore, Param_Cell, Param_Cell, Param_Cell);
 	g_fwdSelected = new GlobalForward("KF_OnPerkSelected", ET_Ignore, Param_Cell, Param_Cell);
@@ -455,12 +580,15 @@ public void OnPluginStart()
 
 	BuildWeaponMaps();
 	LoadPerkConfig();
+	SetupPerfWeights();
 
 	RegConsoleCmd("sm_perkstats", Cmd_PerkStats, "Show perk progress. Usage: sm_perkstats [target]");
 	RegConsoleCmd("sm_kfstats", Cmd_KFStats, "Show all tracked statistics. Usage: sm_kfstats [target]");
 	RegConsoleCmd("sm_top10", Cmd_Top10, "Show the players with the highest perk levels. Usage: sm_top10 [survivor|infected]");
 	RegAdminCmd("sm_kf_setstat", Cmd_SetStat, ADMFLAG_ROOT, "Set a perk or named stat. Usage: sm_kf_setstat <target> <perk|stat> <value>");
 	RegAdminCmd("sm_kf_reload", Cmd_Reload, ADMFLAG_CONFIG, "Reload configs/kf_perks.cfg");
+	RegAdminCmd("sm_kf_rating", Cmd_Rating, ADMFLAG_ROOT, "Show a player's hidden ratings. Usage: sm_kf_rating [target]");
+	RegAdminCmd("sm_kf_ratingtop", Cmd_RatingTop, ADMFLAG_ROOT, "Show the top 20 of a hidden rating. Usage: sm_kf_ratingtop <vs_surv|vs_inf|scav_surv|scav_inf>");
 
 	HookEvent("heal_success", Event_HealSuccess);
 	HookEvent("defibrillator_used", Event_DefibUsed);
@@ -481,6 +609,17 @@ public void OnPluginStart()
 	HookEvent("jockey_ride_end", Event_JockeyRideEnd);
 	HookEvent("charger_pummel_end", Event_ChargerEnd);
 	HookEvent("charger_carry_end", Event_ChargerEnd);
+
+	// Match results & hidden ratings
+	HookEvent("player_team", Event_PlayerTeam);
+	HookEvent("player_disconnect", Event_PlayerDisconnect, EventHookMode_Pre);
+	HookEvent("player_incapacitated", Event_PlayerIncapacitated);
+	HookEvent("tank_spawn", Event_TankSpawn);
+	HookEvent("round_end", Event_RoundEnd, EventHookMode_PostNoCopy);
+	HookEvent("map_transition", Event_MapTransition, EventHookMode_PostNoCopy);
+	HookEvent("finale_win", Event_FinaleWin, EventHookMode_PostNoCopy);
+	HookEventEx("scavenge_round_start", Event_ScavengeRoundStart, EventHookMode_PostNoCopy);
+	HookEventEx("gascan_pour_completed", Event_GascanPoured);
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -512,6 +651,32 @@ public void OnPluginStart()
 	ConnectDatabase();
 }
 
+public void OnAllPluginsLoaded()
+{
+	g_bL4DH = LibraryExists("left4dhooks");
+	if (!g_bL4DH)
+	{
+		LogMessage("left4dhooks is not loaded: match results and ratings are off.");
+	}
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	if (StrEqual(name, "left4dhooks"))
+	{
+		g_bL4DH = true;
+	}
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+	if (StrEqual(name, "left4dhooks"))
+	{
+		g_bL4DH = false;
+		g_bHalfLive = false;
+	}
+}
+
 public void OnPluginEnd()
 {
 	SaveAll();
@@ -527,6 +692,13 @@ public void OnMapStart()
 	}
 
 	CreateTimer(g_cvSaveInterval.FloatValue, Timer_AutoSave, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	CreateTimer(1.0, Timer_SampleFlow, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+
+	g_bHalfLive = false;
+	g_bCampBaseValid = false;
+	g_bMapResultPending = false;
+	g_bCampaignPending = false;
+	g_bScavBaseValid = false;
 
 	// Game time restarts each map.
 	for (int i = 1; i <= MaxClients; i++)
@@ -538,6 +710,7 @@ public void OnMapStart()
 
 public void OnMapEnd()
 {
+	g_bHalfLive = false; // a half cut by a map change isn't rated
 	SaveAll();
 	g_bLeftStartArea = false;
 }
@@ -779,6 +952,19 @@ void ResetClient(int client)
 	g_iLastWeaponRef[client] = INVALID_ENT_REFERENCE;
 	g_iLastLoaded[client] = 0;
 	g_iLastBits[client] = 0;
+
+	for (int r = 0; r < RATING_COUNT; r++)
+	{
+		g_fRating[client][r] = RATING_START;
+		g_iRatingHalves[client][r] = 0;
+	}
+	g_bRatingDirty[client] = false;
+	g_fSideTime[client][SIDE_SURVIVOR] = 0.0;
+	g_fSideTime[client][SIDE_INFECTED] = 0.0;
+	g_iCurSide[client] = -1;
+	g_fSideSince[client] = 0.0;
+	g_iMapTeam[client] = -1;
+	ResetHalfPerf(client);
 }
 
 public void OnClientConnected(int client)
@@ -1004,6 +1190,11 @@ void AddNamedStat(int client, int stat, int amount)
 	g_bNamedDirty[client][stat] = true;
 	g_bDirty[client] = true;
 
+	if (g_bHalfLive)
+	{
+		AddHalfPerf(client, stat, amount);
+	}
+
 	for (int p = 0; p < PERK_COUNT; p++)
 	{
 		if (g_iReqStat[p] == stat)
@@ -1152,6 +1343,12 @@ public void OnTakeDamageAlive_Post(int victim, int attacker, int inflictor, floa
 {
 	if (victim > 0 && victim <= MaxClients && IsClientInGame(victim) && GetClientTeam(victim) == TEAM_SURVIVOR)
 	{
+		// Damage taken from any source (infected, friendly fire, falls...); only while
+		// not incapped, so bleeding out and hits on the incap pool don't count.
+		if (IsEarningSurvivor(victim) && !g_bPreIncap[victim])
+		{
+			AddNamedStat(victim, Stat_SurvivorDmgTaken, GetSurvivorHealthRemoved(victim));
+		}
 		OnSurvivorDamaged(victim, attacker, inflictor, weapon, damagetype);
 		return;
 	}
@@ -1306,6 +1503,23 @@ int ClassifyInfectedHit(int perk, int attacker, int victim, const char[] infCls)
 	return g_iInfAltStat[idx];
 }
 
+// Health actually removed from a survivor by the current hit (permanent + temporary).
+// If the hit incapacitated them, health jumps to the incap pool, so it's what they had left.
+int GetSurvivorHealthRemoved(int victim)
+{
+	int preTotal = g_iPreHealth[victim] + g_iPreTempHealth[victim];
+	if (!g_bPreIncap[victim] && IsIncapacitated(victim))
+	{
+		return preTotal;
+	}
+	int post = GetEntProp(victim, Prop_Data, "m_iHealth");
+	if (post < 0)
+	{
+		post = 0;
+	}
+	return preTotal - (post + GetSurvivorTempHealth(victim));
+}
+
 void OnSurvivorDamaged(int victim, int attacker, int inflictor, int weapon, int damagetype)
 {
 	// Who gets credit: an infected player, or the Boomer whose bile drew the common.
@@ -1339,23 +1553,7 @@ void OnSurvivorDamaged(int victim, int attacker, int inflictor, int weapon, int 
 		return;
 	}
 
-	// Health actually removed (permanent + temporary). If this hit incapacitated
-	// the survivor, health jumps to the incap pool, so credit what they had left.
-	int preTotal = g_iPreHealth[victim] + g_iPreTempHealth[victim];
-	int dealt;
-	if (!g_bPreIncap[victim] && IsIncapacitated(victim))
-	{
-		dealt = preTotal;
-	}
-	else
-	{
-		int post = GetEntProp(victim, Prop_Data, "m_iHealth");
-		if (post < 0)
-		{
-			post = 0;
-		}
-		dealt = preTotal - (post + GetSurvivorTempHealth(victim));
-	}
+	int dealt = GetSurvivorHealthRemoved(victim);
 	if (dealt <= 0)
 	{
 		return;
@@ -1670,6 +1868,10 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 {
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	int pinned = 0;
+	if (victim > 0 && IsEarningSurvivor(victim))
+	{
+		AddNamedStat(victim, Stat_SurvivorDeaths, 1);
+	}
 	if (victim > 0)
 	{
 		g_iBiledBy[victim] = 0;
@@ -1923,6 +2125,7 @@ public void Event_ChargerEnd(Event event, const char[] name, bool dontBroadcast)
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
 	g_bLeftStartArea = false;
+	g_bHalfLive = false; // a half that never ended (restart) isn't rated
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_bChangedThisRound[i] = false;
@@ -1934,11 +2137,785 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 public void Event_LeftStartArea(Event event, const char[] name, bool dontBroadcast)
 {
 	g_bLeftStartArea = true;
+	if (!g_bHalfLive && GetMatchMode() == MODE_VERSUS)
+	{
+		StartHalf(MODE_VERSUS);
+	}
 }
 
 public void Event_SaveAll(Event event, const char[] name, bool dontBroadcast)
 {
 	SaveAll();
+}
+
+// =====================================================================
+// Match results (round/campaign wins) and hidden ratings
+// =====================================================================
+//
+// Versus: a half runs from player_left_start_area to L4D2_OnEndVersusModeRound_Post.
+// The map goes to the logical team that gained more campaign score on it
+// (L4D_OnSetCampaignScores_Post, so other plugins' score bonuses count); on the
+// final map the campaign goes to the higher campaign score.
+// Scavenge: a half runs from scavenge_round_start to round_end. The round goes to
+// the team whose m_iScavengeMatchScore went up (the game's own tie-break), the
+// match to the first team past m_nRoundLimit / 2.
+// Coop: map_transition / finale_win credit the living human survivors.
+//
+// Ratings (admin only, kf_ratings): one per mode and side. After each half every
+// human who was on a side for >= PARTICIPATION_MIN of it gets
+//   (team + individual) x participation
+//   team       = K x (S - E): S = the side's half outcome (0..1), E = Elo
+//                expectation from the two sides' average ratings
+//   individual = K/2 x clamp((P - mean P) / mean P, -1, 1), zero-sum within the side
+// Survivor P = weighted half contribution (g_fSurvWeight); infected P = damage per
+// life against that class's server average (GetClassAvg). Versus ratings change
+// only in versus, scavenge ratings only in scavenge.
+
+int GetMatchMode()
+{
+	if (!g_bL4DH)
+	{
+		return MODE_NONE;
+	}
+	switch (L4D_GetGameModeType())
+	{
+		case GAMEMODE_COOP:		return MODE_COOP;
+		case GAMEMODE_VERSUS:	return MODE_VERSUS;
+		case GAMEMODE_SCAVENGE:	return MODE_SCAVENGE;
+	}
+	return MODE_NONE;
+}
+
+int TeamToSide(int team)
+{
+	if (team == TEAM_SURVIVOR)
+	{
+		return SIDE_SURVIVOR;
+	}
+	return team == TEAM_INFECTED ? SIDE_INFECTED : -1;
+}
+
+// Logical team (0 = A, 1 = B) playing a side right now. Unflipped, A are the survivors.
+int SideToLogical(int side)
+{
+	bool flipped = GameRules_GetProp("m_bAreTeamsFlipped") != 0;
+	return ((side == SIDE_SURVIVOR) != flipped) ? 0 : 1;
+}
+
+bool IsSecondHalf()
+{
+	return GameRules_GetProp("m_bInSecondHalfOfRound") != 0;
+}
+
+void SetupPerfWeights()
+{
+	for (int s = 0; s < STAT_COUNT; s++)
+	{
+		g_fSurvWeight[s] = 0.0;
+		g_iStatInfClass[s] = -1;
+	}
+	g_fSurvWeight[Stat_DmgToSpecial] = PERF_DMG_SPECIAL;
+	g_fSurvWeight[Stat_DmgToTank] = PERF_DMG_SPECIAL;
+	g_fSurvWeight[Stat_DmgToWitch] = PERF_DMG_SPECIAL;
+	g_fSurvWeight[Stat_DmgToCommon] = PERF_DMG_COMMON;
+	g_fSurvWeight[Stat_MedicSaves] = PERF_SAVE;
+	g_fSurvWeight[Stat_MedicHealHP] = PERF_HEAL_HP;
+	g_fSurvWeight[Stat_MedicDefibs] = PERF_DEFIB;
+	g_fSurvWeight[Stat_SurvivorDmgTaken] = PERF_DMG_TAKEN;
+	g_fSurvWeight[Stat_ScavCansPoured] = PERF_CAN;
+
+	for (int c = 0; c < 7; c++)
+	{
+		g_iStatInfClass[g_iInfMainStat[c]] = c;
+		g_iStatInfClass[g_iInfAltStat[c]] = c;
+		if (g_iInfExtraStat[c] != -1)
+		{
+			g_iStatInfClass[g_iInfExtraStat[c]] = c;
+		}
+	}
+}
+
+void ResetHalfPerf(int client)
+{
+	g_fHalfSurvPerf[client] = 0.0;
+	g_fHalfInfPerf[client] = 0.0;
+	g_iHalfLives[client] = 0;
+}
+
+float GetClassAvg(int c)
+{
+	int minLives = (c == view_as<int>(Perk_Tank) - FIRST_INFECTED_PERK) ? CLASS_AVG_MIN_LIVES_TANK : CLASS_AVG_MIN_LIVES;
+	if (g_iClassLives[c] >= minLives)
+	{
+		float avg = float(g_iClassDmg[c]) / float(g_iClassLives[c]);
+		return avg < 1.0 ? 1.0 : avg;
+	}
+	return g_fDefaultClassAvg[c];
+}
+
+// Called from AddNamedStat while a half is live.
+void AddHalfPerf(int client, int stat, int amount)
+{
+	if (g_fSurvWeight[stat] != 0.0)
+	{
+		g_fHalfSurvPerf[client] += g_fSurvWeight[stat] * float(amount);
+	}
+
+	int c = g_iStatInfClass[stat];
+	if (c != -1)
+	{
+		g_fHalfInfPerf[client] += float(amount) / GetClassAvg(c);
+		int total = g_iClassDmg[c] + amount;
+		g_iClassDmg[c] = total < g_iClassDmg[c] ? 2147483647 : total;
+		g_bClassDirty = true;
+	}
+}
+
+// A new infected life (SI materialized from ghost, or a human Tank).
+void CountLife(int client, int perk)
+{
+	if (perk < FIRST_INFECTED_PERK || !IsEarningInfected(client))
+	{
+		return;
+	}
+	int c = perk - FIRST_INFECTED_PERK;
+	AddNamedStat(client, g_iLivesStat[c], 1);
+	if (g_bHalfLive)
+	{
+		g_iHalfLives[client]++;
+		g_iClassLives[c]++;
+		g_bClassDirty = true;
+	}
+}
+
+public void L4D_OnMaterializeFromGhost(int client)
+{
+	CountLife(client, GetClientInfectedPerk(client));
+}
+
+public void Event_TankSpawn(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client > 0 && !IsFakeClient(client))
+	{
+		CountLife(client, view_as<int>(Perk_Tank));
+	}
+}
+
+public void Event_PlayerIncapacitated(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (IsEarningSurvivor(client))
+	{
+		AddNamedStat(client, Stat_SurvivorIncaps, 1);
+	}
+}
+
+public void Event_GascanPoured(Event event, const char[] name, bool dontBroadcast)
+{
+	if (!g_bHalfLive || g_iHalfMode != MODE_SCAVENGE)
+	{
+		return;
+	}
+	g_iHalfCans++; // every pour counts for the team, bots included
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (IsEarningSurvivor(client))
+	{
+		AddNamedStat(client, Stat_ScavCansPoured, 1);
+	}
+}
+
+// ---- Side time ----
+
+void FlushSide(int client, float now)
+{
+	if (g_bHalfLive && g_iCurSide[client] != -1)
+	{
+		g_fSideTime[client][g_iCurSide[client]] += now - g_fSideSince[client];
+	}
+	g_fSideSince[client] = now;
+}
+
+public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client <= 0 || event.GetBool("isbot"))
+	{
+		return;
+	}
+	FlushSide(client, GetGameTime());
+	g_iCurSide[client] = event.GetBool("disconnect") ? -1 : TeamToSide(event.GetInt("team"));
+}
+
+void StartHalf(int mode)
+{
+	float now = GetGameTime();
+	g_bHalfLive = true;
+	g_iHalfMode = mode;
+	g_fHalfStart = now;
+	g_bVsSurvived = false;
+	g_fMaxFlow = 0.0;
+	g_iHalfCans = 0;
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		g_fSideTime[i][SIDE_SURVIVOR] = 0.0;
+		g_fSideTime[i][SIDE_INFECTED] = 0.0;
+		g_fSideSince[i] = now;
+		g_iCurSide[i] = (IsClientInGame(i) && !IsFakeClient(i)) ? TeamToSide(GetClientTeam(i)) : -1;
+		ResetHalfPerf(i);
+	}
+}
+
+// Ends the live half: records who played for which logical team and updates
+// the ratings. survScore = the survivors' outcome (0..1).
+void EndHalf(float survScore)
+{
+	if (!g_bHalfLive)
+	{
+		return;
+	}
+
+	float now = GetGameTime();
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		FlushSide(i, now);
+	}
+	g_bHalfLive = false;
+
+	float duration = now - g_fHalfStart;
+	if (duration < HALF_MIN_SECONDS)
+	{
+		return;
+	}
+
+	int logical[2];
+	logical[SIDE_SURVIVOR] = SideToLogical(SIDE_SURVIVOR);
+	logical[SIDE_INFECTED] = SideToLogical(SIDE_INFECTED);
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i))
+		{
+			continue;
+		}
+		int side = g_fSideTime[i][SIDE_SURVIVOR] >= g_fSideTime[i][SIDE_INFECTED] ? SIDE_SURVIVOR : SIDE_INFECTED;
+		if (g_fSideTime[i][side] / duration >= PARTICIPATION_MIN)
+		{
+			g_iMapTeam[i] = logical[side];
+		}
+	}
+
+	RateHalf(survScore, duration);
+}
+
+// winner = logical team, -1 = tie (nobody credited).
+void CreditTeams(int winner, int winStat, int lossStat)
+{
+	if (winner < 0)
+	{
+		return;
+	}
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && !IsFakeClient(i) && g_bLoaded[i] && g_iMapTeam[i] != -1)
+		{
+			AddNamedStat(i, g_iMapTeam[i] == winner ? winStat : lossStat, 1);
+		}
+	}
+}
+
+// ---- Versus ----
+
+public Action Timer_SampleFlow(Handle timer)
+{
+	SampleFlow();
+	return Plugin_Continue;
+}
+
+void SampleFlow()
+{
+	if (g_bHalfLive && g_iHalfMode == MODE_VERSUS && g_bL4DH)
+	{
+		float flow = L4D2_GetFurthestSurvivorFlow();
+		if (flow > g_fMaxFlow)
+		{
+			g_fMaxFlow = flow;
+		}
+	}
+}
+
+public Action L4D2_OnEndVersusModeRound(bool countSurvivors)
+{
+	g_bVsSurvived = countSurvivors;
+	return Plugin_Continue;
+}
+
+public void L4D_OnSetCampaignScores_Post(int scoreA, int scoreB)
+{
+	if (GetMatchMode() != MODE_VERSUS || !g_bCampBaseValid)
+	{
+		return;
+	}
+	int mapA = scoreA - g_iCampBase[0];
+	int mapB = scoreB - g_iCampBase[1];
+	g_iMapWinner = mapA > mapB ? 0 : (mapB > mapA ? 1 : -1);
+	g_bMapResultPending = true;
+	g_bCampaignPending = L4D_IsMissionFinalMap();
+	g_iCampaignWinner = scoreA > scoreB ? 0 : (scoreB > scoreA ? 1 : -1);
+	g_bCampBaseValid = false;
+}
+
+public void L4D2_OnEndVersusModeRound_Post()
+{
+	if (GetMatchMode() != MODE_VERSUS)
+	{
+		return;
+	}
+
+	// Campaign scores only change after the second half, so after the first
+	// half they're still the totals from before this map.
+	if (!IsSecondHalf())
+	{
+		int scores[2];
+		L4D2_GetVersusCampaignScores(scores);
+		g_iCampBase[0] = scores[0];
+		g_iCampBase[1] = scores[1];
+		g_bCampBaseValid = true;
+	}
+
+	SampleFlow();
+	float survScore = 1.0;
+	if (!g_bVsSurvived)
+	{
+		float maxFlow = L4D2Direct_GetMapMaxFlowDistance();
+		float frac = maxFlow > 0.0 ? g_fMaxFlow / maxFlow : 0.0;
+		survScore = 0.9 * (frac < 0.0 ? 0.0 : (frac > 1.0 ? 1.0 : frac));
+	}
+	EndHalf(survScore);
+
+	// Set by L4D_OnSetCampaignScores_Post during the second half's scoring,
+	// credited now that the second half's players are recorded.
+	if (g_bMapResultPending)
+	{
+		g_bMapResultPending = false;
+		CreditTeams(g_iMapWinner, Stat_VsMapWins, Stat_VsMapLosses);
+		if (g_bCampaignPending)
+		{
+			g_bCampaignPending = false;
+			CreditTeams(g_iCampaignWinner, Stat_VsCampaignWins, Stat_VsCampaignLosses);
+		}
+	}
+}
+
+// ---- Scavenge ----
+
+public void Event_ScavengeRoundStart(Event event, const char[] name, bool dontBroadcast)
+{
+	if (GetMatchMode() != MODE_SCAVENGE)
+	{
+		return;
+	}
+	if (!IsSecondHalf())
+	{
+		g_iScavMatchBase[0] = GameRules_GetProp("m_iScavengeMatchScore", _, 0);
+		g_iScavMatchBase[1] = GameRules_GetProp("m_iScavengeMatchScore", _, 1);
+		g_bScavBaseValid = true;
+		for (int i = 1; i <= MaxClients; i++)
+		{
+			g_iMapTeam[i] = -1;
+		}
+	}
+	StartHalf(MODE_SCAVENGE);
+}
+
+public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
+{
+	if (!g_bHalfLive || g_iHalfMode != MODE_SCAVENGE || GetMatchMode() != MODE_SCAVENGE)
+	{
+		return; // versus halves end in L4D2_OnEndVersusModeRound_Post
+	}
+	int goal = GameRules_GetProp("m_nScavengeItemsGoal");
+	float survScore = goal > 0 ? float(g_iHalfCans) / float(goal) : 0.0;
+	EndHalf(survScore > 1.0 ? 1.0 : survScore);
+
+	if (IsSecondHalf() && g_bScavBaseValid)
+	{
+		CreateTimer(1.0, Timer_ScavRoundResult, _, TIMER_FLAG_NO_MAPCHANGE);
+	}
+}
+
+public Action Timer_ScavRoundResult(Handle timer)
+{
+	if (!g_bScavBaseValid)
+	{
+		return Plugin_Stop;
+	}
+	g_bScavBaseValid = false;
+
+	int score[2];
+	score[0] = GameRules_GetProp("m_iScavengeMatchScore", _, 0);
+	score[1] = GameRules_GetProp("m_iScavengeMatchScore", _, 1);
+	bool upA = score[0] > g_iScavMatchBase[0];
+	bool upB = score[1] > g_iScavMatchBase[1];
+	int winner = (upA && !upB) ? 0 : ((upB && !upA) ? 1 : -1);
+	CreditTeams(winner, Stat_ScavRoundWins, Stat_ScavRoundLosses);
+
+	if (winner != -1 && score[winner] * 2 > GameRules_GetProp("m_nRoundLimit"))
+	{
+		CreditTeams(winner, Stat_ScavMatchWins, Stat_ScavMatchLosses);
+	}
+	return Plugin_Stop;
+}
+
+// ---- Coop ----
+
+void CreditLivingSurvivors(int stat)
+{
+	if (GetMatchMode() != MODE_COOP)
+	{
+		return;
+	}
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsEarningSurvivor(i) && IsPlayerAlive(i))
+		{
+			AddNamedStat(i, stat, 1);
+		}
+	}
+}
+
+public void Event_MapTransition(Event event, const char[] name, bool dontBroadcast)
+{
+	CreditLivingSurvivors(Stat_CoopMapWins);
+}
+
+public void Event_FinaleWin(Event event, const char[] name, bool dontBroadcast)
+{
+	CreditLivingSurvivors(Stat_CoopCampaignWins);
+}
+
+// ---- Ratings ----
+
+int RatingBase(int mode)
+{
+	return mode == MODE_SCAVENGE ? 2 : 0;
+}
+
+int FindRatingKey(const char[] key)
+{
+	for (int r = 0; r < RATING_COUNT; r++)
+	{
+		if (StrEqual(key, g_sRatingKeys[r], false))
+		{
+			return r;
+		}
+	}
+	return -1;
+}
+
+// Average rating of each side as the teams stand now; bots count as RATING_BOT.
+void GetSideRatings(int base, float out[2])
+{
+	float sum[2];
+	int count[2];
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i))
+		{
+			continue;
+		}
+		int side = TeamToSide(GetClientTeam(i));
+		if (side == -1)
+		{
+			continue;
+		}
+		sum[side] += (!IsFakeClient(i) && g_bLoaded[i]) ? g_fRating[i][base + side] : RATING_BOT;
+		count[side]++;
+	}
+	for (int side = 0; side < 2; side++)
+	{
+		out[side] = count[side] > 0 ? sum[side] / float(count[side]) : RATING_BOT;
+	}
+}
+
+float GetSurvivorExpectation(const float sideRating[2])
+{
+	return 1.0 / (1.0 + Pow(10.0, (sideRating[SIDE_INFECTED] - sideRating[SIDE_SURVIVOR]) / 400.0));
+}
+
+float GetHalfPerf(int client, int side)
+{
+	if (side == SIDE_SURVIVOR)
+	{
+		return g_fHalfSurvPerf[client] > 0.0 ? g_fHalfSurvPerf[client] : 0.0;
+	}
+	int lives = g_iHalfLives[client] > 0 ? g_iHalfLives[client] : 1;
+	return g_fHalfInfPerf[client] / float(lives);
+}
+
+void ApplyRating(int client, int key, float score, float expected, float ind, float part, float perf, float meanPerf, const char[] note)
+{
+	float k = g_iRatingHalves[client][key] < RATING_NEW_HALVES ? RATING_K_NEW : RATING_K;
+	float team = k * (score - expected);
+	float indiv = k * 0.5 * ind;
+	if (part > 1.0)
+	{
+		part = 1.0;
+	}
+	float old = g_fRating[client][key];
+	g_fRating[client][key] = old + (team + indiv) * part;
+	g_iRatingHalves[client][key]++;
+	g_bRatingDirty[client] = true;
+	g_bDirty[client] = true;
+
+	if (g_cvRatingLog.BoolValue)
+	{
+		LogToFileEx(g_sRatingLog, "%s %N <%s>: %.1f -> %.1f (S %.2f E %.2f P %.2f mean %.2f team %+.1f ind %+.1f part %.2f)%s",
+			g_sRatingKeys[key], client, g_sAuth[client], old, g_fRating[client][key],
+			score, expected, perf, meanPerf, team, indiv, part, note);
+	}
+}
+
+void RateHalf(float survScore, float duration)
+{
+	int base = RatingBase(g_iHalfMode);
+	float sideRating[2];
+	GetSideRatings(base, sideRating);
+	float eSurv = GetSurvivorExpectation(sideRating);
+
+	int players[MAXPLAYERS];
+	float perf[MAXPLAYERS];
+	for (int side = 0; side < 2; side++)
+	{
+		int n = 0;
+		float total = 0.0;
+		for (int i = 1; i <= MaxClients; i++)
+		{
+			if (IsClientInGame(i) && !IsFakeClient(i) && g_bLoaded[i]
+				&& g_fSideTime[i][side] / duration >= PARTICIPATION_MIN)
+			{
+				players[n] = i;
+				perf[n] = GetHalfPerf(i, side);
+				total += perf[n];
+				n++;
+			}
+		}
+		if (n == 0)
+		{
+			continue;
+		}
+
+		float mean = total / float(n);
+		float score = side == SIDE_SURVIVOR ? survScore : 1.0 - survScore;
+		float expected = side == SIDE_SURVIVOR ? eSurv : 1.0 - eSurv;
+		for (int j = 0; j < n; j++)
+		{
+			float ind = 0.0;
+			if (n >= 2 && mean > 0.0)
+			{
+				ind = (perf[j] - mean) / (mean > PERF_EPSILON ? mean : PERF_EPSILON);
+				ind = ind < -1.0 ? -1.0 : (ind > 1.0 ? 1.0 : ind);
+			}
+			ApplyRating(players[j], base + side, score, expected, ind,
+				g_fSideTime[players[j]][side] / duration, perf[j], mean, "");
+		}
+	}
+}
+
+// Leaving during a live half counts as a loss on each side played long enough,
+// so rage-quitting doesn't dodge it.
+public void Event_PlayerDisconnect(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client <= 0 || !g_bHalfLive || !IsClientInGame(client) || IsFakeClient(client) || !g_bLoaded[client])
+	{
+		return;
+	}
+
+	float now = GetGameTime();
+	FlushSide(client, now);
+	g_iCurSide[client] = -1;
+	float elapsed = now - g_fHalfStart;
+	if (elapsed < HALF_MIN_SECONDS)
+	{
+		return;
+	}
+
+	int base = RatingBase(g_iHalfMode);
+	float sideRating[2];
+	GetSideRatings(base, sideRating);
+	float eSurv = GetSurvivorExpectation(sideRating);
+	for (int side = 0; side < 2; side++)
+	{
+		float part = g_fSideTime[client][side] / elapsed;
+		if (part >= PARTICIPATION_MIN)
+		{
+			ApplyRating(client, base + side, 0.0, side == SIDE_SURVIVOR ? eSurv : 1.0 - eSurv,
+				0.0, part, GetHalfPerf(client, side), 0.0, " [left]");
+		}
+		g_fSideTime[client][side] = 0.0;
+	}
+	SaveClient(client);
+}
+
+// ---- Server-wide class averages (kf_class_avg) ----
+
+public void OnClassAvgLoaded(Database db, DBResultSet results, const char[] error, any data)
+{
+	if (results == null)
+	{
+		LogError("Loading kf_class_avg failed: %s", error);
+		return;
+	}
+	// Add to what this session already counted, so nothing is lost.
+	while (results.FetchRow())
+	{
+		int c = results.FetchInt(0) - FIRST_INFECTED_PERK;
+		if (c >= 0 && c < 7)
+		{
+			g_iClassDmg[c] += results.FetchInt(1);
+			g_iClassLives[c] += results.FetchInt(2);
+		}
+	}
+	g_bClassLoaded = true;
+}
+
+void SaveClassAvg()
+{
+	if (g_hDB == null || !g_bClassLoaded || !g_bClassDirty)
+	{
+		return;
+	}
+	char query[160];
+	Transaction txn = new Transaction();
+	for (int c = 0; c < 7; c++)
+	{
+		FormatEx(query, sizeof(query), "REPLACE INTO kf_class_avg (perk, dmg, lives) VALUES (%d, %d, %d)",
+			FIRST_INFECTED_PERK + c, g_iClassDmg[c], g_iClassLives[c]);
+		txn.AddQuery(query);
+	}
+	g_hDB.Execute(txn, _, OnTxnFailed);
+	g_bClassDirty = false;
+}
+
+// ---- Admin commands (ratings are never shown to players) ----
+
+public Action Cmd_Rating(int client, int args)
+{
+	int target = client;
+	if (args >= 1)
+	{
+		char arg[64];
+		GetCmdArg(1, arg, sizeof(arg));
+		target = FindTarget(client, arg, true, false);
+		if (target == -1)
+		{
+			return Plugin_Handled;
+		}
+	}
+	if (target == 0)
+	{
+		ReplyToCommand(client, "[KF] Usage: sm_kf_rating <target>");
+		return Plugin_Handled;
+	}
+	if (!g_bLoaded[target])
+	{
+		ReplyToCommand(client, "[KF] %N's data hasn't loaded yet.", target);
+		return Plugin_Handled;
+	}
+
+	ReplyToCommand(client, "[KF] Hidden ratings for %N", target);
+	for (int r = 0; r < RATING_COUNT; r++)
+	{
+		ReplyToCommand(client, "  %-10s %7.1f  (%d halves)", g_sRatingKeys[r], g_fRating[target][r], g_iRatingHalves[target][r]);
+	}
+	return Plugin_Handled;
+}
+
+public Action Cmd_RatingTop(int client, int args)
+{
+	char key[32] = "vs_surv";
+	if (args >= 1)
+	{
+		GetCmdArg(1, key, sizeof(key));
+	}
+	int r = FindRatingKey(key);
+	if (r == -1)
+	{
+		ReplyToCommand(client, "[KF] Usage: sm_kf_ratingtop <vs_surv|vs_inf|scav_surv|scav_inf>");
+		return Plugin_Handled;
+	}
+	if (g_hDB == null)
+	{
+		ReplyToCommand(client, "[KF] The database isn't connected.");
+		return Plugin_Handled;
+	}
+
+	SaveAll(); // queued first, so the query sees online players' latest ratings
+
+	char query[384];
+	FormatEx(query, sizeof(query),
+		"SELECT r.rating, r.halves, r.steamid, p.name FROM kf_ratings r LEFT JOIN kf_players p ON p.steamid = r.steamid "
+		... "WHERE r.rating_key = '%s' AND r.halves > 0 ORDER BY r.rating DESC LIMIT 20", g_sRatingKeys[r]);
+
+	DataPack pack = new DataPack();
+	pack.WriteCell(client > 0 ? GetClientUserId(client) : 0);
+	pack.WriteCell(r);
+	g_hDB.Query(OnRatingTopLoaded, query, pack);
+	return Plugin_Handled;
+}
+
+void PrintRatingReply(int userid, const char[] text)
+{
+	if (userid == 0)
+	{
+		PrintToServer("%s", text);
+		return;
+	}
+	int client = GetClientOfUserId(userid);
+	if (client > 0)
+	{
+		PrintToConsole(client, "%s", text);
+	}
+}
+
+public void OnRatingTopLoaded(Database db, DBResultSet results, const char[] error, DataPack pack)
+{
+	pack.Reset();
+	int userid = pack.ReadCell();
+	int r = pack.ReadCell();
+	delete pack;
+
+	if (results == null)
+	{
+		LogError("sm_kf_ratingtop query failed: %s", error);
+		return;
+	}
+
+	char line[256], auth[32], name[MAX_NAME_LENGTH];
+	FormatEx(line, sizeof(line), "[KF] Top %s (hidden rating)", g_sRatingKeys[r]);
+	PrintRatingReply(userid, line);
+	int rank = 0;
+	while (results.FetchRow())
+	{
+		float rating = results.FetchFloat(0);
+		int halves = results.FetchInt(1);
+		results.FetchString(2, auth, sizeof(auth));
+		if (results.IsFieldNull(3))
+		{
+			strcopy(name, sizeof(name), auth);
+		}
+		else
+		{
+			results.FetchString(3, name, sizeof(name));
+		}
+		FormatEx(line, sizeof(line), "  %2d. %7.1f  %-32s (%d halves) %s", ++rank, rating, name, halves, auth);
+		PrintRatingReply(userid, line);
+	}
+	if (rank == 0)
+	{
+		PrintRatingReply(userid, "  (no rated players yet)");
+	}
 }
 
 bool CanChangePerk(int client)
@@ -2166,12 +3143,14 @@ public Action Cmd_KFStats(int client, int args)
 	static const int groupStart[] =
 	{
 		Stat_SmokerTongue, Stat_KillsCommon, Stat_CommandoWitchKills, Stat_GunslingerHeadshots, Stat_SupportDoorRepair, Stat_MedicSaves, Stat_MedicHealHP,
-		Stat_DmgPumpShotgun, Stat_FireInferno, Stat_DemoPipeBomb, Stat_DmgToCommon, Stat_HsKillsCommon
+		Stat_DmgPumpShotgun, Stat_FireInferno, Stat_DemoPipeBomb, Stat_DmgToCommon, Stat_HsKillsCommon,
+		Stat_VsMapWins, Stat_SurvivorDmgTaken, Stat_LivesSmoker
 	};
 	static const char groupName[][] =
 	{
 		"Infected", "Kills", "Commando", "Gunslinger", "Support", "Saves", "Medic",
-		"Weapon damage", "Fire damage", "Explosive damage", "Damage by victim", "Headshot kills"
+		"Weapon damage", "Fire damage", "Explosive damage", "Damage by victim", "Headshot kills",
+		"Matches", "Survivor", "Infected lives"
 	};
 
 	char value[16], line[256];
@@ -2706,11 +3685,25 @@ public void OnDatabaseConnected(Database db, const char[] error, any data)
 		... "stat VARCHAR(48) NOT NULL, "
 		... "value BIGINT NOT NULL DEFAULT 0, "
 		... "PRIMARY KEY (steamid, stat))");
+	// Hidden ratings (admin only), kept out of kf_stats so !kfstats never lists them.
+	txn.AddQuery("CREATE TABLE IF NOT EXISTS kf_ratings ("
+		... "steamid VARCHAR(32) NOT NULL, "
+		... "rating_key VARCHAR(16) NOT NULL, "
+		... "rating REAL NOT NULL DEFAULT 1500, "
+		... "halves INT NOT NULL DEFAULT 0, "
+		... "PRIMARY KEY (steamid, rating_key))");
+	// Server-wide damage and lives per infected class, for the infected rating.
+	txn.AddQuery("CREATE TABLE IF NOT EXISTS kf_class_avg ("
+		... "perk INT NOT NULL PRIMARY KEY, "
+		... "dmg BIGINT NOT NULL DEFAULT 0, "
+		... "lives INT NOT NULL DEFAULT 0)");
 	g_hDB.Execute(txn, OnTablesReady, OnTxnFailed);
 }
 
 public void OnTablesReady(Database db, any data, int numQueries, DBResultSet[] results, any[] queryData)
 {
+	g_hDB.Query(OnClassAvgLoaded, "SELECT perk, dmg, lives FROM kf_class_avg");
+
 	// Load anyone who joined before the database was ready (or on late load).
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -2748,6 +3741,8 @@ void LoadClient(int client)
 	FormatEx(query, sizeof(query), "SELECT perk, stat FROM kf_perk_stats WHERE steamid = '%s'", escaped);
 	txn.AddQuery(query);
 	FormatEx(query, sizeof(query), "SELECT stat, value FROM kf_stats WHERE steamid = '%s'", escaped);
+	txn.AddQuery(query);
+	FormatEx(query, sizeof(query), "SELECT rating_key, rating, halves FROM kf_ratings WHERE steamid = '%s'", escaped);
 	txn.AddQuery(query);
 	g_hDB.Execute(txn, OnClientLoaded, OnTxnFailed, GetClientUserId(client));
 }
@@ -2789,6 +3784,19 @@ public void OnClientLoaded(Database db, any userid, int numQueries, DBResultSet[
 			g_iNamedStat[client][stat] = results[2].FetchInt(1);
 		}
 	}
+
+	char key[32];
+	while (results[3].FetchRow())
+	{
+		results[3].FetchString(0, key, sizeof(key));
+		int r = FindRatingKey(key);
+		if (r != -1)
+		{
+			g_fRating[client][r] = results[3].FetchFloat(1);
+			g_iRatingHalves[client][r] = results[3].FetchInt(2);
+		}
+	}
+	g_bRatingDirty[client] = false;
 
 	for (int p = 0; p < PERK_COUNT; p++)
 	{
@@ -2855,6 +3863,18 @@ void SaveClient(int client)
 		g_bNamedDirty[client][s] = false;
 	}
 
+	if (g_bRatingDirty[client])
+	{
+		for (int r = 0; r < RATING_COUNT; r++)
+		{
+			FormatEx(query, sizeof(query),
+				"REPLACE INTO kf_ratings (steamid, rating_key, rating, halves) VALUES ('%s', '%s', %.3f, %d)",
+				escAuth, g_sRatingKeys[r], g_fRating[client][r], g_iRatingHalves[client][r]);
+			txn.AddQuery(query);
+		}
+		g_bRatingDirty[client] = false;
+	}
+
 	g_hDB.Execute(txn, _, OnTxnFailed);
 	g_bDirty[client] = false;
 }
@@ -2868,6 +3888,7 @@ void SaveAll()
 			SaveClient(i);
 		}
 	}
+	SaveClassAvg();
 }
 
 // =====================================================================
