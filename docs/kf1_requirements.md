@@ -102,7 +102,7 @@ None of these values come from a KF1 ladder for the same perk. They reuse KF1 la
 
 | Perk | Requirement | Plugin values (levels 1–6) | Origin |
 |---|---|---|---|
-| Survivalist | Kills of commons, each SI and witches | 25,000 … 5,500,000 | Support/Commando/Berserker ladder (user, 2026-11-15) |
+| Survivalist | Kills of commons, each SI and witches | 500 / 2,000 / 10,000 / 53,595 / 75,000 / 107,194 | User, 2026-11-29. Level 4 is L4D's Zombie Genocidest achievement (kill 53,595 infected); level 6 (107,194) is Genocidest twice over. Meant to be near-impossible: a long-term kill counter, not a perk players grind. Replaced the Support/Commando/Berserker damage ladder (25,000 … 5,500,000), which was in kills and so unreachable (~25,000 maps). |
 | Gunslinger | Pistol/dual pistol/magnum damage | 10,000 … 3,500,000 | This plugin's Firebug ladder. KF2's Gunslinger has 25 levels on one XP curve, so it has no 6-level ladder to copy. |
 | Gunslinger | `levels_headshots`: head hits with pistols | 30 … 8,500 | Sharpshooter ladder. Every head hit counts, as in KF2. |
 | Hunter, Tank | Damage to survivors | 25,000 … 5,500,000 | Support/Commando/Berserker ladder (user, 2026-11-15) |

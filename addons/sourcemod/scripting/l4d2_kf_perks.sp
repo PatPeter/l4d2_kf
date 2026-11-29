@@ -133,7 +133,7 @@ static const int g_iDefaultThresholds[PERK_COUNT][6] =
 	{ 25000, 100000, 500000, 1500000, 3500000, 5500000 },		// Berserker: melee damage
 	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Firebug: fire damage
 	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Demolitions: explosive damage
-	{ 25000, 100000, 500000, 1500000, 3500000, 5500000 },		// Survivalist: kills (commons + SI + witches)
+	{ 500, 2000, 10000, 53595, 75000, 107194 },		// Survivalist: kills (commons + SI + witches); level 4 = Zombie Genocidest (53,595), level 6 = 2 x Genocidest
 	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Gunslinger: pistol damage (+ headshot hits)
 	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Smoker: damage to survivors
 	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Boomer: bile-assist + claw damage (+ boomed count)
