@@ -307,7 +307,7 @@ static const int g_iDefaultBoomedThresholds[6] = { 200, 750, 4000, 12000, 25000,
 static const int g_iDefaultSavesThresholds[6] = { 20, 100, 500, 1500, 3000, 5000 };			// Medic: pin saves + revives + ledge saves
 static const int g_iDefaultHeadshotThresholds[6] = { 30, 100, 700, 2500, 5500, 8500 };		// Gunslinger: headshot hits
 static const int g_iDefaultWitchThresholds[6] = { 3, 10, 35, 120, 240, 360 };				// Commando: witch kills with SMGs/rifles (KF1 Stalkers / 10)
-static const int g_iDefaultRepairThresholds[6] = { 2000, 7000, 33500, 120000, 250000, 370000 };	// Support: door HP repaired (KF1 welding points)
+static const int g_iDefaultRepairThresholds[6] = { 2000, 7000, 35000, 120000, 250000, 370000 };	// Support: door HP repaired (KF1 welding points)
 
 // ---- Config ----
 char g_sPerkName[PERK_COUNT][64];

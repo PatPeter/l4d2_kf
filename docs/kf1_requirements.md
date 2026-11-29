@@ -1,0 +1,113 @@
+# Killing Floor perk requirements: sources and what this plugin uses
+
+This file records each Killing Floor 1 perk's level requirements, where each number came from, and the value `l4d2_kf_perks` uses. When a ladder is changed, update this file in the same commit.
+
+**Do not use wiki.killingfloor.com as a source. It is compromised.**
+
+Each KF1 level needs **all** of its requirements. In this plugin, a perk's main ladder is `levels` in `configs/kf_perks.cfg`, and its second requirement is the `levels_*` key named below. The same numbers are built into `l4d2_kf_perks.sp` as defaults.
+
+## Sources
+
+| Key | Source | Covers | Checked |
+|---|---|---|---|
+| CB | [CheatBook: Killing Floor](https://www.cheatbook.de/files/killingfloor.htm) | Levels 1–6 for all 7 KF1 perks. No game version given. | 2026-11-28, read directly |
+| SG | [Steam guide: Leveling perks from level 0](https://steamcommunity.com/sharedfiles/filedetails/?id=489460290) (2015, updated 2017) | Level 6 only, all 7 perks | 2026-11-28, read directly |
+| WS | Web search summary of StrategyWiki ([Killing Floor/Perks](https://strategywiki.org/wiki/Killing_Floor/Perks)), [Fandom: Support Specialist](https://killingfloor.fandom.com/wiki/Support_Specialist) and CheatBook | Support only | 2026-11-28. The pages themselves blocked fetching (403/402), so this is only what the search summary said. |
+| CMD | Commando research, 2026-11-19: [Fandom: Commando](https://killingfloor.fandom.com/wiki/Commando_(Killing_Floor)), [StrategyWiki](https://strategywiki.org/wiki/Killing_Floor/Perks), [Steam: 2400 Stalkers to level commando?](https://steamcommunity.com/app/1250/discussions/0/864972620795867498/) | Commando Stalker kills | 2026-11-19 |
+| v1 | The v1 build, 2026-11-14 | All main ladders | The sources used then weren't recorded. |
+
+## Survivor perks from KF1
+
+### Field Medic
+
+| Level | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| KF1: HP healed (CB) | **250** | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
+| KF1: HP healed (SG) | | | | | | 100,000 |
+| Plugin `levels`: heal points | **200** | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
+| Plugin `levels_saves` (not from KF) | 20 | 100 | 500 | 1,500 | 3,000 | 5,000 |
+
+- **Open:** level 1 is 250 in CheatBook but 200 here (from v1, source not recorded). No second source has level 1.
+- Heal points also come from defibs and passing items (`medic_points` in the config). KF1 counts only healing.
+- `levels_saves` (pin saves + revives + ledge saves) is an L4D2 addition, chosen by the user on 2026-11-15.
+
+### Support Specialist
+
+| Level | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| KF1: shotgun damage (CB, WS) | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
+| KF1: door HP welded (CB, WS) | 2,000 | 7,000 | 35,000 | 120,000 | 250,000 | 370,000 |
+| KF1: level 6 (SG) | | | | | | 370,000 welded, 5,500,000 damage |
+| Plugin `levels`: shotgun damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
+| Plugin `levels_repair`: door HP repaired with melee | 2,000 | 7,000 | 35,000 | 120,000 | 250,000 | 370,000 |
+
+- Welding is replaced by repairing doors with melee while Support is selected (`support_door_repair`). The numbers are copied from KF1 unchanged.
+- Level 3 was briefly set to 33,500 from memory (commit `85de49c`). It was corrected to 35,000 from these sources.
+- An older GameFAQs thread gives different, uncertain numbers (e.g. 120,000 welded at a lower level). It is treated as an older patch.
+
+### Commando
+
+| Level | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| KF1: rifle damage (CB) | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
+| KF1: Stalker kills (CB, CMD) | 30 | 100 | 350 | 1,200 | 2,400 | 3,600 |
+| KF1: level 6 (SG) | | | | | | 3,600 Stalkers, 5,500,000 damage |
+| Plugin `levels`: SMG/rifle damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
+| Plugin `levels_witches`: Witch kills with SMGs/rifles | 3 | 10 | 35 | 120 | 240 | 360 |
+
+- Witches replace Stalkers at **KF1 ÷ 10**, because L4D2 has very few Witches (user decision, 2026-11-19).
+- Older patches had other Stalker numbers (600 at level 3, 4,000 at level 5; CheatBook's level 5 unlock note also says 4,000). The table above is the final version.
+
+### Sharpshooter
+
+| Level | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| KF1: headshot kills (CB) | 30 | 100 | 700 | 2,500 | 5,500 | 8,500 |
+| KF1: level 6 (SG) | | | | | | 8,500 |
+| Plugin `levels`: headshot kills with any gun | 30 | 100 | 700 | 2,500 | 5,500 | 8,500 |
+
+KF1 counts only Sharpshooter weapons. Here any gun counts (user decision, 2026-11-15).
+
+### Berserker
+
+| Level | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| KF1: melee damage (CB) | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
+| KF1: level 6 (SG) | | | | | | 5,500,000 |
+| Plugin `levels`: melee + chainsaw damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
+
+### Firebug
+
+| Level | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| KF1: flame damage (CB) | **25,000** | **100,000** | **500,000** | **1,500,000** | **3,500,000** | **5,500,000** |
+| KF1: level 6 (SG) | | | | | | **5,500,000** |
+| Plugin `levels`: fire damage | **10,000** | **25,000** | **100,000** | **500,000** | **1,500,000** | **3,500,000** |
+
+- **Open:** both sources give the 25,000…5,500,000 ladder. This plugin uses 10,000…3,500,000, which is one step easier per level. It came from v1 with no recorded source, so it is not confirmed as KF1's.
+
+### Demolitions
+
+| Level | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| KF1: explosive damage (CB) | **25,000** | **100,000** | **500,000** | **1,500,000** | **3,500,000** | **5,500,000** |
+| KF1: level 6 (SG) | | | | | | **5,500,000** |
+| Plugin `levels`: explosive damage | **10,000** | **25,000** | **100,000** | **500,000** | **1,500,000** | **3,500,000** |
+
+- **Open:** same mismatch as Firebug.
+
+## Perks that aren't in KF1
+
+None of these values come from a KF1 ladder for the same perk. They reuse KF1 ladders, as noted.
+
+| Perk | Requirement | Plugin values (levels 1–6) | Origin |
+|---|---|---|---|
+| Survivalist | Kills of commons, each SI and witches | 25,000 … 5,500,000 | Support/Commando/Berserker ladder (user, 2026-11-15) |
+| Gunslinger | Pistol/dual pistol/magnum damage | 10,000 … 3,500,000 | This plugin's Firebug ladder. KF2's Gunslinger has 25 levels on one XP curve, so it has no 6-level ladder to copy. |
+| Gunslinger | `levels_headshots`: head hits with pistols | 30 … 8,500 | Sharpshooter ladder. Every head hit counts, as in KF2. |
+| Hunter, Tank | Damage to survivors | 25,000 … 5,500,000 | Support/Commando/Berserker ladder (user, 2026-11-15) |
+| Smoker, Spitter, Jockey, Charger | Damage to survivors | 10,000 … 3,500,000 | This plugin's Firebug ladder (user, 2026-11-15; Spitter not confirmed) |
+| Boomer | Bile assist + claw damage | 10,000 … 3,500,000 | This plugin's Firebug ladder |
+| Boomer | `levels_boomed`: survivors boomed | 200 … 100,000 | This plugin's Medic ladder |
+
+If the Firebug ladder changes to the KF1 values, decide whether Gunslinger and the Smoker/Spitter/Jockey/Charger/Boomer perks change with it. They were chosen as "the Firebug ladder", not for the numbers themselves.

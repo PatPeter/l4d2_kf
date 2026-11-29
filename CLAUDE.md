@@ -8,6 +8,8 @@ A SourceMod (SourcePawn) plugin, `l4d2_kf_perks`, that brings Killing Floor 1 pe
 
 Do not use wiki.killingfloor.com as a source. It is compromised.
 
+`docs/kf1_requirements.md` records every perk's KF1 requirements, their sources, and the values the plugin uses (with open mismatches). Any ladder change must update it in the same commit, with a source.
+
 ## Build & deploy
 
 ```

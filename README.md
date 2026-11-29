@@ -55,12 +55,13 @@ Every Boomer level needs **both** its damage total and its number of survivors b
 
 ## Level requirements
 
-The total progress needed for each level. These are Killing Floor 1's vanilla values, and the defaults in `configs/kf_perks.cfg`.
+The total progress needed for each level, and the defaults in `configs/kf_perks.cfg`. Most come from Killing Floor 1. See [docs/kf1_requirements.md](docs/kf1_requirements.md) for the KF1 values, their sources, and where this plugin differs.
 
 | Perk | Progress measured in | Level 1 | Level 2 | Level 3 | Level 4 | Level 5 | Level 6 |
 |---|---|---:|---:|---:|---:|---:|---:|
 | Field Medic | Heal points | 200 | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
 | Support Specialist | Shotgun damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
+| Support (also required) | Door HP repaired with melee | 2,000 | 7,000 | 35,000 | 120,000 | 250,000 | 370,000 |
 | Commando | SMG/rifle damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
 | Sharpshooter | Headshot kills | 30 | 100 | 700 | 2,500 | 5,500 | 8,500 |
 | Berserker | Melee damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
