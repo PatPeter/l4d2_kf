@@ -65,7 +65,7 @@
  *
  * Gunslinger: bigger magazines and faster firing, per level from 1:
  *   pistol: +5 rounds per pistol per level (single 15 -> 45, dual 30 -> 90 at level 6)
- *   magnum: +32 rounds at level 6, spread over levels 1-6 (8 -> 40 at level 6)
+ *   magnum: +4 rounds per level (8 -> 32 at level 6)
  *   fire rate: +2.5% per level (level 6 = +15%), pistols and magnum only.
  * The magazine is filled to the bigger size when a reload finishes and when a
  * full pistol is picked up; reloading is allowed until it's full. Fire rate is
@@ -117,7 +117,7 @@
 #define UPGRADE_LASER			(1 << 2)	// m_upgradeBitVec laser sight bit
 #define LASER_SPAWN_DELAY		1.5		// after l4d2_kf_loadouts' 1.0 s default weapon
 #define GUNSLINGER_PISTOL_PER_LEVEL	5		// extra rounds per pistol per level
-#define GUNSLINGER_MAGNUM_MAX_BONUS	32		// extra magnum rounds at level 6, spread evenly over levels 1-6
+#define GUNSLINGER_MAGNUM_PER_LEVEL	4		// extra magnum rounds per level
 #define GUNSLINGER_ROF_PER_LEVEL	0.025	// fire rate per level
 #define GUNSLINGER_MAX_LEVEL		6
 #define PISTOL_SINGLE	0
@@ -1479,7 +1479,7 @@ int GetGunslingerClip(int kind, int level)
 	{
 		case PISTOL_SINGLE:	return g_iBaseClip[kind] + GUNSLINGER_PISTOL_PER_LEVEL * level;
 		case PISTOL_DUAL:	return g_iBaseClip[kind] + GUNSLINGER_PISTOL_PER_LEVEL * 2 * level;
-		case PISTOL_MAGNUM:	return g_iBaseClip[kind] + RoundToNearest(float(GUNSLINGER_MAGNUM_MAX_BONUS) * level / GUNSLINGER_MAX_LEVEL);
+		case PISTOL_MAGNUM:	return g_iBaseClip[kind] + GUNSLINGER_MAGNUM_PER_LEVEL * level;
 	}
 	return 0;
 }
