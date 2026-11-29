@@ -56,6 +56,8 @@
  *
  * Berserker: +2.5% movement speed per level, levels 1-6 (level 6 = +15%), while
  * a melee weapon (weapon_melee) or the chainsaw is the active weapon, like CS:S knives.
+ * Berserker: a fresh (full) chainsaw picked up gets +25% fuel per level,
+ * levels 1-6 (30 -> 75 at level 6). The fuel stays in that chainsaw.
  * Gunslinger: the same while a pistol, dual pistols or the magnum is the active
  * weapon. Same mechanism as the Medic speed bonus.
  *
@@ -116,6 +118,8 @@
 
 #define MEDIC_SPEED_PER_LEVEL	0.025	// Medic: +2.5% movement speed per level
 #define SPEED_MAX_LEVEL	6
+#define CHAINSAW_BASE_FUEL		30		// a fresh chainsaw's fuel (m_iClip1)
+#define CHAINSAW_FUEL_PER_LEVEL	0.25	// Berserker: +25% chainsaw fuel per level
 #define WEAPON_SPEED_PER_LEVEL	0.025	// Berserker (melee out) / Gunslinger (pistol or magnum out): +2.5% per level
 
 #define SHARPSHOOTER_LASER_LEVEL	6
@@ -487,6 +491,7 @@ public void OnWeaponEquipPost(int client, int weapon)
 	}
 
 	FillMagOnPickup(client, weapon);
+	FillChainsawOnPickup(client, weapon);
 
 	if (!g_bLeftStartArea && weapon > MaxClients && GetPlayerWeaponSlot(client, 0) == weapon)
 	{
@@ -1738,4 +1743,50 @@ void FinishMagReload(int client, int weapon, bool stillActive)
 	{
 		SetEntProp(weapon, Prop_Send, "m_iClip1", clip);
 	}
+}
+
+// =====================================================================
+// Berserker: bigger chainsaw fuel tank
+// =====================================================================
+
+void FillChainsawOnPickup(int client, int weapon)
+{
+	if (!IsChainsaw(weapon) || GetEntProp(weapon, Prop_Send, "m_iClip1") != CHAINSAW_BASE_FUEL)
+	{
+		return;
+	}
+	DataPack pack = new DataPack();
+	pack.WriteCell(GetClientUserId(client));
+	pack.WriteCell(EntIndexToEntRef(weapon));
+	RequestFrame(Frame_FillChainsaw, pack);
+}
+
+public void Frame_FillChainsaw(DataPack pack)
+{
+	pack.Reset();
+	int client = GetClientOfUserId(pack.ReadCell());
+	int weapon = EntRefToEntIndex(pack.ReadCell());
+	delete pack;
+	if (client <= 0 || weapon == INVALID_ENT_REFERENCE || GetEntPropEnt(weapon, Prop_Send, "m_hOwnerEntity") != client
+		|| GetEntProp(weapon, Prop_Send, "m_iClip1") != CHAINSAW_BASE_FUEL)
+	{
+		return;
+	}
+	if (!KF_AreRewardsEnabled() || IsFakeClient(client) || GetClientTeam(client) != TEAM_SURVIVOR
+		|| !KF_IsClientLoaded(client) || KF_GetClientPerk(client) != Perk_Berserker)
+	{
+		return;
+	}
+	int level = KF_GetPerkLevel(client, Perk_Berserker);
+	if (level > SPEED_MAX_LEVEL)
+	{
+		level = SPEED_MAX_LEVEL;
+	}
+	if (level <= 0)
+	{
+		return;
+	}
+	int fuel = RoundToFloor(float(CHAINSAW_BASE_FUEL) * (1.0 + CHAINSAW_FUEL_PER_LEVEL * float(level)));
+	SetEntProp(weapon, Prop_Send, "m_iClip1", fuel);
+	DebugPrint(client, "Berserker chainsaw fuel %d", fuel);
 }
