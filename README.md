@@ -59,7 +59,7 @@ The total progress needed for each level, and the defaults in `configs/kf_perks.
 
 | Perk | Progress measured in | Level 1 | Level 2 | Level 3 | Level 4 | Level 5 | Level 6 |
 |---|---|---:|---:|---:|---:|---:|---:|
-| Field Medic | Heal points | 200 | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
+| Field Medic | Heal points | 250 | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
 | Support Specialist | Shotgun damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
 | Support (also required) | Door HP repaired with melee | 2,000 | 7,000 | 35,000 | 120,000 | 250,000 | 370,000 |
 | Commando | SMG/rifle damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
@@ -71,6 +71,8 @@ The total progress needed for each level, and the defaults in `configs/kf_perks.
 | Smoker, Spitter, Jockey, Charger | Damage to survivors | 10,000 | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 |
 | Boomer | Bile assist + claw damage | 10,000 | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 |
 | Boomer (also required) | Survivors boomed | 200 | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
+
+Firebug and Demolitions are deliberately one step easier per level than Killing Floor 1 (25,000 … 5,500,000). L4D2 has no fire weapons and almost no demolitions weapons, so fire and explosive damage only come from throwables, props, the grenade launcher and upgraded ammo.
 
 ### Medic points
 

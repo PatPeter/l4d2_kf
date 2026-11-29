@@ -126,7 +126,7 @@ static const char g_sDefaultNames[PERK_COUNT][] =
 // human ladders: Hunter/Tank = Support stack, the rest = Firebug stack.
 static const int g_iDefaultThresholds[PERK_COUNT][6] =
 {
-	{ 200, 750, 4000, 12000, 25000, 100000 },					// Medic: HP healed
+	{ 250, 750, 4000, 12000, 25000, 100000 },					// Medic: HP healed
 	{ 25000, 100000, 500000, 1500000, 3500000, 5500000 },		// Support: shotgun damage
 	{ 25000, 100000, 500000, 1500000, 3500000, 5500000 },		// Commando: rifle damage
 	{ 30, 100, 700, 2500, 5500, 8500 },						// Sharpshooter: headshot kills

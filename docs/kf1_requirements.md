@@ -24,10 +24,10 @@ Each KF1 level needs **all** of its requirements. In this plugin, a perk's main 
 |---|---|---|---|---|---|---|
 | KF1: HP healed on teammates (SW, CB) | **250** | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
 | KF1: HP healed (SG) | | | | | | 100,000 |
-| Plugin `levels`: heal points | **200** | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
+| Plugin `levels`: heal points | 250 | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
 | Plugin `levels_saves` (not from KF) | 20 | 100 | 500 | 1,500 | 3,000 | 5,000 |
 
-- **Open:** level 1 is 250 in both StrategyWiki and CheatBook, but 200 here (from v1, source not recorded).
+- Level 1 was 200 from v1 (source not recorded). It was changed to KF1's 250 on 2026-11-28 (user decision).
 - Heal points also come from defibs and passing items (`medic_points` in the config). KF1 counts only healing.
 - `levels_saves` (pin saves + revives + ledge saves) is an L4D2 addition, chosen by the user on 2026-11-15.
 
@@ -84,7 +84,7 @@ KF1 counts only precision weapons: 9mm pistol, Handcannon, .44 Magnum, Lever Act
 | KF1: level 6 (SG) | | | | | | **5,500,000** |
 | Plugin `levels`: fire damage | **10,000** | **25,000** | **100,000** | **500,000** | **1,500,000** | **3,500,000** |
 
-- **Open:** StrategyWiki, CheatBook and the Steam guide all give 25,000…5,500,000, the same as Support/Commando/Berserker. This plugin uses 10,000…3,500,000, one step easier per level. It came from v1 with no recorded source, and no source found supports it.
+- **Intentionally lower than KF1** (user decision, confirmed 2026-11-28). StrategyWiki, CheatBook and the Steam guide all give 25,000…5,500,000. This plugin uses 10,000…3,500,000, one step easier per level, because L4D2 has no fire weapons: fire damage only comes from molotovs, gas cans, fireworks and incendiary ammo. Don't "correct" it to KF1.
 
 ### Demolitions
 
@@ -94,7 +94,7 @@ KF1 counts only precision weapons: 9mm pistol, Handcannon, .44 Magnum, Lever Act
 | KF1: level 6 (SG) | | | | | | **5,500,000** |
 | Plugin `levels`: explosive damage | **10,000** | **25,000** | **100,000** | **500,000** | **1,500,000** | **3,500,000** |
 
-- **Open:** same mismatch as Firebug: all three sources give 25,000…5,500,000.
+- **Intentionally lower than KF1**, like Firebug (user decision, confirmed 2026-11-28). All three sources give 25,000…5,500,000. L4D2 has no demolitions weapons apart from the grenade launcher, so explosive damage mostly comes from pipe bombs, propane/oxygen tanks and explosive ammo. Don't "correct" it to KF1.
 
 ## Perks that aren't in KF1
 
@@ -108,6 +108,6 @@ None of these values come from a KF1 ladder for the same perk. They reuse KF1 la
 | Hunter, Tank | Damage to survivors | 25,000 … 5,500,000 | Support/Commando/Berserker ladder (user, 2026-11-15) |
 | Smoker, Spitter, Jockey, Charger | Damage to survivors | 10,000 … 3,500,000 | This plugin's Firebug ladder (user, 2026-11-15; Spitter not confirmed) |
 | Boomer | Bile assist + claw damage | 10,000 … 3,500,000 | This plugin's Firebug ladder |
-| Boomer | `levels_boomed`: survivors boomed | 200 … 100,000 | This plugin's Medic ladder |
+| Boomer | `levels_boomed`: survivors boomed | 200 … 100,000 | The Medic ladder as it was on 2026-11-15 (level 1 = 200). It was left at 200 when Medic level 1 became 250. |
 
-If the Firebug ladder changes to the KF1 values, decide whether Gunslinger and the Smoker/Spitter/Jockey/Charger/Boomer perks change with it. They were chosen as "the Firebug ladder", not for the numbers themselves.
+Gunslinger and the Smoker/Spitter/Jockey/Charger/Boomer perks were set to match the Firebug ladder, not chosen for the numbers themselves. If the Firebug ladder ever changes, decide whether they change with it.

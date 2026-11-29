@@ -10,6 +10,8 @@ Do not use wiki.killingfloor.com as a source. It is compromised.
 
 `docs/kf1_requirements.md` records every perk's KF1 requirements, their sources, and the values the plugin uses (with open mismatches). Any ladder change must update it in the same commit, with a source.
 
+The Firebug and Demolitions ladders (10,000 … 3,500,000) are intentionally lower than KF1's (25,000 … 5,500,000), because L4D2 has no fire weapons and almost no demolitions weapons. This was the user's decision. Do not change them to match KF1.
+
 ## Build & deploy
 
 ```
