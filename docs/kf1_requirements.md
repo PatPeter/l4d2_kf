@@ -108,6 +108,6 @@ None of these values come from a KF1 ladder for the same perk. They reuse KF1 la
 | Hunter, Tank | Damage to survivors | 25,000 … 5,500,000 | Support/Commando/Berserker ladder (user, 2026-11-15) |
 | Smoker, Spitter, Jockey, Charger | Damage to survivors | 10,000 … 3,500,000 | This plugin's Firebug ladder (user, 2026-11-15; Spitter not confirmed) |
 | Boomer | Bile assist + claw damage | 10,000 … 3,500,000 | This plugin's Firebug ladder |
-| Boomer | `levels_boomed`: survivors boomed | 200 … 100,000 | The Medic ladder as it was on 2026-11-15 (level 1 = 200). It was left at 200 when Medic level 1 became 250. |
+| Boomer | `levels_boomed`: survivors boomed | 250 … 100,000 | The Medic ladder. Level 1 changed from 200 to 250 with Medic on 2026-11-28. |
 
 Gunslinger and the Smoker/Spitter/Jockey/Charger/Boomer perks were set to match the Firebug ladder, not chosen for the numbers themselves. If the Firebug ladder ever changes, decide whether they change with it.

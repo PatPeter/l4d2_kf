@@ -70,7 +70,7 @@ The total progress needed for each level, and the defaults in `configs/kf_perks.
 | Hunter, Tank | Damage to survivors | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
 | Smoker, Spitter, Jockey, Charger | Damage to survivors | 10,000 | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 |
 | Boomer | Bile assist + claw damage | 10,000 | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 |
-| Boomer (also required) | Survivors boomed | 200 | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
+| Boomer (also required) | Survivors boomed | 250 | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
 
 Firebug and Demolitions are deliberately one step easier per level than Killing Floor 1 (25,000 … 5,500,000). L4D2 has no fire weapons and almost no demolitions weapons, so fire and explosive damage only come from throwables, props, the grenade launcher and upgraded ammo.
 

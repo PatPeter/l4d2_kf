@@ -303,7 +303,7 @@ static const char g_sInfMainLabel[7][] = { "tongue", "bile assist", "pounce", "a
 static const char g_sInfAltLabel[7][] =  { "claw", "claw", "claw", "claw", "claw", "claw", "rock" };
 
 // Second requirements
-static const int g_iDefaultBoomedThresholds[6] = { 200, 750, 4000, 12000, 25000, 100000 };	// Boomer: survivors boomed (KF1 Medic ladder)
+static const int g_iDefaultBoomedThresholds[6] = { 250, 750, 4000, 12000, 25000, 100000 };	// Boomer: survivors boomed (KF1 Medic ladder)
 static const int g_iDefaultSavesThresholds[6] = { 20, 100, 500, 1500, 3000, 5000 };			// Medic: pin saves + revives + ledge saves
 static const int g_iDefaultHeadshotThresholds[6] = { 30, 100, 700, 2500, 5500, 8500 };		// Gunslinger: headshot hits
 static const int g_iDefaultWitchThresholds[6] = { 3, 10, 35, 120, 240, 360 };				// Commando: witch kills with SMGs/rifles (KF1 Stalkers / 10)
