@@ -47,6 +47,10 @@
  * m_flLaggedMovementValue (networked, so client prediction matches). If another
  * plugin sets a different value, that value is left alone until it goes back to 1.0.
  *
+ * Berserker: a flat +10% movement speed at every level while a melee weapon
+ * (weapon_melee) is the active weapon, like CS:S knives. Same mechanism as the
+ * Medic speed bonus.
+ *
  * Sharpshooter: at level 6+ the survivor spawns with a laser sight on their
  * primary weapon: the primary held 1.5 s after spawning (after any default
  * weapon from l4d2_kf_loadouts) and any primary picked up before leaving the
@@ -79,6 +83,7 @@
 
 #define MEDIC_SPEED_PER_LEVEL	0.025	// Medic: +2.5% movement speed per level
 #define MEDIC_SPEED_MAX_LEVEL	6
+#define BERSERKER_MELEE_SPEED	0.10	// Berserker: +10% movement speed with melee out
 
 #define SHARPSHOOTER_LASER_LEVEL	6
 #define UPGRADE_LASER			(1 << 2)	// m_upgradeBitVec laser sight bit
@@ -125,7 +130,7 @@ int g_iAllowCrawlingBefore;				// value to restore on unload
 
 bool g_bLeftStartArea;
 
-float g_fMedicSpeedSet[MAXPLAYERS + 1];	// m_flLaggedMovementValue we last set (0 = not ours)
+float g_fSpeedSet[MAXPLAYERS + 1];	// m_flLaggedMovementValue we last set (0 = not ours)
 
 public Plugin myinfo =
 {
@@ -230,8 +235,8 @@ public void OnPluginEnd()
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (IsClientInGame(i) && g_fMedicSpeedSet[i] > 0.0
-			&& GetEntPropFloat(i, Prop_Send, "m_flLaggedMovementValue") == g_fMedicSpeedSet[i])
+		if (IsClientInGame(i) && g_fSpeedSet[i] > 0.0
+			&& GetEntPropFloat(i, Prop_Send, "m_flLaggedMovementValue") == g_fSpeedSet[i])
 		{
 			SetEntPropFloat(i, Prop_Send, "m_flLaggedMovementValue", 1.0);
 		}
@@ -240,7 +245,7 @@ public void OnPluginEnd()
 
 public void OnClientPutInServer(int client)
 {
-	g_fMedicSpeedSet[client] = 0.0;
+	g_fSpeedSet[client] = 0.0;
 	g_iHeldMedicLevel[client] = 0;
 	SDKHook(client, SDKHook_WeaponEquipPost, OnWeaponEquipPost);
 	g_fSentCrawlSpeed[client] = 0.0;
@@ -901,7 +906,7 @@ float GetSurvivalistCrawlSpeed(int client)
 
 public void OnClientPreThink(int client)
 {
-	UpdateMedicSpeed(client);
+	UpdatePerkSpeed(client);
 
 	if (g_cvCrawlSpeed == null)
 	{
@@ -945,45 +950,52 @@ void RestoreCrawlSpeed()
 }
 
 // =====================================================================
-// Medic movement speed
+// Movement speed (Medic, Berserker)
 // =====================================================================
 
-float GetMedicSpeed(int client)
+// Movement multiplier from the client's selected perk (1.0 = none).
+float GetPerkSpeed(int client)
 {
 	if (!KF_AreRewardsEnabled() || IsFakeClient(client) || GetClientTeam(client) != TEAM_SURVIVOR
 		|| !IsPlayerAlive(client) || GetEntProp(client, Prop_Send, "m_isIncapacitated")
-		|| !KF_IsClientLoaded(client) || KF_GetClientPerk(client) != Perk_Medic)
+		|| !KF_IsClientLoaded(client))
 	{
 		return 1.0;
 	}
 
-	int level = KF_GetPerkLevel(client, Perk_Medic);
-	if (level > MEDIC_SPEED_MAX_LEVEL)
+	KFPerk perk = KF_GetClientPerk(client);
+	if (perk == Perk_Medic)
 	{
-		level = MEDIC_SPEED_MAX_LEVEL;
+		int level = KF_GetPerkLevel(client, Perk_Medic);
+		if (level > MEDIC_SPEED_MAX_LEVEL)
+		{
+			level = MEDIC_SPEED_MAX_LEVEL;
+		}
+		return 1.0 + MEDIC_SPEED_PER_LEVEL * float(level);
 	}
-	return 1.0 + MEDIC_SPEED_PER_LEVEL * float(level);
+	if (perk == Perk_Berserker && IsMeleeWeapon(GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon")))
+	{
+		return 1.0 + BERSERKER_MELEE_SPEED;
+	}
+	return 1.0;
 }
 
-void UpdateMedicSpeed(int client)
+void UpdatePerkSpeed(int client)
 {
 	float current = GetEntPropFloat(client, Prop_Send, "m_flLaggedMovementValue");
 
 	// Another plugin owns a different value: leave it until it is back to normal.
-	if (current != 1.0 && current != g_fMedicSpeedSet[client])
+	if (current != 1.0 && current != g_fSpeedSet[client])
 	{
-		g_fMedicSpeedSet[client] = 0.0;
+		g_fSpeedSet[client] = 0.0;
 		return;
 	}
 
-	float want = GetMedicSpeed(client);
+	float want = GetPerkSpeed(client);
 	if (want != current)
 	{
 		SetEntPropFloat(client, Prop_Send, "m_flLaggedMovementValue", want);
-		if (want != 1.0)
-		{
-			DebugPrint(client, "medic movement speed x%.3f", want);
-		}
+		DebugPrint(client, "perk movement speed x%.3f", want);
 	}
-	g_fMedicSpeedSet[client] = want != 1.0 ? want : 0.0;
+	g_fSpeedSet[client] = want != 1.0 ? want : 0.0;
 }
