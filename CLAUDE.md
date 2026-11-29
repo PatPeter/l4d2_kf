@@ -84,6 +84,7 @@ All XP logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API
 **Rewards master switch:** `kf_rewards_enabled` (main plugin, exposed as `KF_AreRewardsEnabled()`) turns off every perk reward while XP keeps tracking. Every reward plugin must check it.
 
 **Perk bonuses (`l4d2_kf_bonuses.sp`):** separate plugin, natives only. Medic: a medkit used by a Medic (including on themselves) heals the subject to at least 85/90/95/100 hp at level 3/4/5/6+ (`g_iMedicHealTo`), applied a frame after `heal_success`, capped at max health. Does not add Medic XP.
+Medic pills: +5 temp health per level from level 0 (`(level + 1) * PILLS_BONUS_PER_LEVEL`, so +5..+35), added a frame after `pills_used`, capped at max health. Pills a Medic passes (`weapon_given`) are tagged with the giver's bonus on the entity (`g_iPillsBonus`), and the tag follows the pills through drops/re-passes. Because the pills entity may be gone by `pills_used`, each client's held bonus is snapshotted on `SDKHook_WeaponEquipPost` and on `weapon_given` (`g_iHeldPillsBonus`). The taker gets the larger of their own Medic bonus and the pills' tag.
 
 **Perk selection:** free until `player_left_start_area`, then one change per round, unless `kf_perk_change_anytime 1`.
 
@@ -100,4 +101,5 @@ All XP logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API
 - The `weapon` string in `player_death` for a witch kill (Commando `commando_witch_kills` needs it to resolve to an SMG/rifle).
 - Loadouts: the machete on maps whose mission file doesn't list it (should fall back to the pistol and log), incendiary/explosive ammo on the Firebug SMG and Demolitions pump shotgun, that two `give pistol` calls produce dual pistols, and that the given guns have reserve ammo.
 - Medic heal bonus: that the floor sticks after `heal_success` (applied next frame) and that the HUD shows it.
+- Medic pills bonus: that `weapon_given` `weaponentid` is the same entity the receiver equips (so the tag survives a pass), and that `pills_used` `userid` is the taker.
 - `infected_death` `weapon_id` for each gun (headshot gun class), and whether incendiary bullets arrive as DMG_BURN (`fire_ammo_dmg`) or through the upgraded-ammo path.
