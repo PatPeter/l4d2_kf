@@ -71,6 +71,10 @@
  * full pistol is picked up; reloading is allowed until it's full. Fire rate is
  * applied by shortening m_flNextPrimaryAttack after each shot.
  *
+ * Demolitions: grenade launcher magazine follows the Fibonacci sequence by
+ * level, 0-6 = 1, 1, 2, 3, 5, 8, 13 rounds (vanilla 1). Extra rounds come out of
+ * the normal reserve; same reload handling as the Gunslinger magazines.
+ *
  * Firebug / Demolitions: at level 1+ the survivor spawns with one clip of
  * incendiary (Firebug) or explosive (Demolitions) ammo in their primary weapon,
  * once per life: the primary held 1.5 s after spawning, or the first primary
@@ -123,6 +127,8 @@
 #define PISTOL_SINGLE	0
 #define PISTOL_DUAL		1
 #define PISTOL_MAGNUM	2
+#define MAG_GRENADE_LAUNCHER	3	// Demolitions
+#define MAG_KIND_COUNT	4
 #define SPAWN_AMMO_LEVEL		1		// Firebug/Demolitions level for a clip of upgraded ammo on spawn
 #define UPGRADE_INCENDIARY		(1 << 0)	// m_upgradeBitVec incendiary ammo bit
 #define UPGRADE_EXPLOSIVE		(1 << 1)	// m_upgradeBitVec explosive ammo bit
@@ -182,7 +188,10 @@ bool g_bSpawnAmmoGiven[MAXPLAYERS + 1];
 
 // Gunslinger magazines: the game's own magazine size per pistol kind (learned
 // from what a finished reload fills to), and per-client reload tracking.
-int g_iBaseClip[3] = { 15, 30, 8 };
+int g_iBaseClip[MAG_KIND_COUNT] = { 15, 30, 8, 1 };
+// Demolitions grenade launcher magazine by level 0-6: Fibonacci (vanilla is 1).
+int g_iGrenadeLauncherClip[] = { 1, 1, 2, 3, 5, 8, 13 };
+int g_iLoweredClip[MAXPLAYERS + 1];	// what the clip was lowered to for a forced reload
 int g_iReloadWeaponRef[MAXPLAYERS + 1] = { INVALID_ENT_REFERENCE, ... };	// weapon being reloaded
 int g_iSavedClip[MAXPLAYERS + 1] = { -1, ... };	// real clip while lowered to allow a reload
 bool g_bShotThisTick[MAXPLAYERS + 1];	// Firebug/Demolitions spawn clip given this life
@@ -476,7 +485,7 @@ public void OnWeaponEquipPost(int client, int weapon)
 		g_iHeldMedicLevel[client] = GetItemTag(weapon);
 	}
 
-	FillGunslingerPickup(client, weapon);
+	FillMagOnPickup(client, weapon);
 
 	if (!g_bLeftStartArea && weapon > MaxClients && GetPlayerWeaponSlot(client, 0) == weapon)
 	{
@@ -1438,11 +1447,12 @@ int FindNearInfinitePack(int client)
 }
 
 // =====================================================================
-// Gunslinger: bigger magazines and faster firing
+// Bigger magazines (Gunslinger pistols/magnum, Demolitions grenade launcher)
+// and Gunslinger faster firing
 // =====================================================================
 
-// PISTOL_* kind of a weapon, or -1 if it isn't a pistol/magnum.
-int GetPistolKind(int weapon)
+// Magazine kind of a weapon (PISTOL_* / MAG_GRENADE_LAUNCHER), or -1.
+int GetMagKind(int weapon)
 {
 	char cls[32];
 	if (weapon <= MaxClients || !IsValidEntity(weapon) || !GetEntityClassname(weapon, cls, sizeof(cls)))
@@ -1458,40 +1468,125 @@ int GetPistolKind(int weapon)
 		return HasEntProp(weapon, Prop_Send, "m_isDualWielding") && GetEntProp(weapon, Prop_Send, "m_isDualWielding")
 			? PISTOL_DUAL : PISTOL_SINGLE;
 	}
+	if (StrEqual(cls, "weapon_grenade_launcher"))
+	{
+		return MAG_GRENADE_LAUNCHER;
+	}
 	return -1;
 }
 
-// The client's Gunslinger level (capped) if they get Gunslinger bonuses, else 0.
-int GetGunslingerLevel(int client)
+bool IsPistolKind(int kind)
 {
-	if (!KF_AreRewardsEnabled() || IsFakeClient(client) || GetClientTeam(client) != TEAM_SURVIVOR
-		|| !IsPlayerAlive(client) || !KF_IsClientLoaded(client) || KF_GetClientPerk(client) != Perk_Gunslinger)
+	return kind == PISTOL_SINGLE || kind == PISTOL_DUAL || kind == PISTOL_MAGNUM;
+}
+
+// The client's level (capped at 6) in the perk that enlarges this magazine kind, or 0.
+int GetMagLevel(int client, int kind)
+{
+	KFPerk perk = kind == MAG_GRENADE_LAUNCHER ? Perk_Demolitions : Perk_Gunslinger;
+	if (kind == -1 || !KF_AreRewardsEnabled() || IsFakeClient(client) || GetClientTeam(client) != TEAM_SURVIVOR
+		|| !IsPlayerAlive(client) || !KF_IsClientLoaded(client) || KF_GetClientPerk(client) != perk)
 	{
 		return 0;
 	}
-	int level = KF_GetPerkLevel(client, Perk_Gunslinger);
+	int level = KF_GetPerkLevel(client, perk);
 	return level > GUNSLINGER_MAX_LEVEL ? GUNSLINGER_MAX_LEVEL : level;
 }
 
-int GetGunslingerClip(int kind, int level)
+int GetMagSize(int kind, int level)
 {
 	switch (kind)
 	{
 		case PISTOL_SINGLE:	return g_iBaseClip[kind] + GUNSLINGER_PISTOL_PER_LEVEL * level;
 		case PISTOL_DUAL:	return g_iBaseClip[kind] + GUNSLINGER_PISTOL_PER_LEVEL * 2 * level;
 		case PISTOL_MAGNUM:	return g_iBaseClip[kind] + GUNSLINGER_MAGNUM_PER_LEVEL * level;
+		case MAG_GRENADE_LAUNCHER:
+		{
+			int size = g_iGrenadeLauncherClip[level < sizeof(g_iGrenadeLauncherClip) ? level : sizeof(g_iGrenadeLauncherClip) - 1];
+			return size > g_iBaseClip[kind] ? size : g_iBaseClip[kind];
+		}
 	}
 	return 0;
 }
 
-// A full pistol picked up gets the bigger magazine straight away.
-void FillGunslingerPickup(int client, int weapon)
+// Reserve ammo for the weapon's ammo type (pistols: unlimited, returns -1).
+int GetReserve(int client, int weapon, int kind)
 {
-	int kind = GetPistolKind(weapon);
-	int level = kind == -1 ? 0 : GetGunslingerLevel(client);
-	if (level > 0 && GetEntProp(weapon, Prop_Send, "m_iClip1") == g_iBaseClip[kind])
+	if (IsPistolKind(kind))
 	{
-		SetEntProp(weapon, Prop_Send, "m_iClip1", GetGunslingerClip(kind, level));
+		return -1;
+	}
+	int type = GetEntProp(weapon, Prop_Send, "m_iPrimaryAmmoType");
+	return type < 0 ? 0 : GetEntProp(client, Prop_Send, "m_iAmmo", _, type);
+}
+
+void SetReserve(int client, int weapon, int value)
+{
+	int type = GetEntProp(weapon, Prop_Send, "m_iPrimaryAmmoType");
+	if (type >= 0)
+	{
+		SetEntProp(client, Prop_Send, "m_iAmmo", value, _, type);
+	}
+}
+
+// Fill the clip up to the bigger magazine, taking rounds from reserve when it's limited.
+void TopUpClip(int client, int weapon, int kind, int clip, int size)
+{
+	int reserve = GetReserve(client, weapon, kind);
+	int add = size - clip;
+	if (reserve >= 0 && add > reserve)
+	{
+		add = reserve;
+	}
+	if (add <= 0)
+	{
+		SetEntProp(weapon, Prop_Send, "m_iClip1", clip);
+		return;
+	}
+	SetEntProp(weapon, Prop_Send, "m_iClip1", clip + add);
+	if (reserve >= 0)
+	{
+		SetReserve(client, weapon, reserve - add);
+	}
+}
+
+// A full weapon picked up gets the bigger magazine straight away.
+void FillMagOnPickup(int client, int weapon)
+{
+	int kind = GetMagKind(weapon);
+	int level = GetMagLevel(client, kind);
+	if (level <= 0)
+	{
+		return;
+	}
+	int clip = GetEntProp(weapon, Prop_Send, "m_iClip1");
+	int size = GetMagSize(kind, level);
+	if (clip == g_iBaseClip[kind] && size > clip)
+	{
+		// The reserve may only be set up after the equip; do it next frame.
+		DataPack pack = new DataPack();
+		pack.WriteCell(GetClientUserId(client));
+		pack.WriteCell(EntIndexToEntRef(weapon));
+		RequestFrame(Frame_FillMagOnPickup, pack);
+	}
+}
+
+public void Frame_FillMagOnPickup(DataPack pack)
+{
+	pack.Reset();
+	int client = GetClientOfUserId(pack.ReadCell());
+	int weapon = EntRefToEntIndex(pack.ReadCell());
+	delete pack;
+	if (client <= 0 || weapon == INVALID_ENT_REFERENCE || GetEntPropEnt(weapon, Prop_Send, "m_hOwnerEntity") != client)
+	{
+		return;
+	}
+	int kind = GetMagKind(weapon);
+	int level = GetMagLevel(client, kind);
+	int clip = GetEntProp(weapon, Prop_Send, "m_iClip1");
+	if (level > 0 && clip == g_iBaseClip[kind])
+	{
+		TopUpClip(client, weapon, kind, clip, GetMagSize(kind, level));
 	}
 }
 
@@ -1504,9 +1599,9 @@ public void Event_WeaponFire(Event event, const char[] name, bool dontBroadcast)
 	}
 }
 
-// Let a Gunslinger reload a magazine that is full by the game's count but not
-// by theirs: lower the clip below the game's size so the reload starts, and
-// remember the real count in case the reload is cancelled.
+// Allow reloading a magazine that is full by the game's count but not by the
+// perk's: lower the clip below the game's size so the reload starts, and
+// remember the real count (given back if the reload doesn't start or is cancelled).
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon)
 {
 	if (!(buttons & IN_RELOAD) || g_iSavedClip[client] != -1 || !IsClientInGame(client))
@@ -1514,18 +1609,19 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 		return Plugin_Continue;
 	}
 	int active = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
-	int kind = GetPistolKind(active);
-	int level = kind == -1 ? 0 : GetGunslingerLevel(client);
-	if (level <= 0 || GetEntProp(active, Prop_Send, "m_bInReload"))
+	int kind = GetMagKind(active);
+	int level = GetMagLevel(client, kind);
+	if (level <= 0 || GetEntProp(active, Prop_Send, "m_bInReload") || GetReserve(client, active, kind) == 0)
 	{
 		return Plugin_Continue;
 	}
 	int clip = GetEntProp(active, Prop_Send, "m_iClip1");
-	if (clip >= g_iBaseClip[kind] && clip < GetGunslingerClip(kind, level))
+	if (clip >= g_iBaseClip[kind] && clip < GetMagSize(kind, level))
 	{
 		g_iSavedClip[client] = clip;
+		g_iLoweredClip[client] = g_iBaseClip[kind] - 1;
 		g_iReloadWeaponRef[client] = EntIndexToEntRef(active);
-		SetEntProp(active, Prop_Send, "m_iClip1", g_iBaseClip[kind] - 1);
+		SetEntProp(active, Prop_Send, "m_iClip1", g_iLoweredClip[client]);
 	}
 	return Plugin_Continue;
 }
@@ -1545,7 +1641,7 @@ public void OnClientPostThinkPost(int client)
 	// A reload we were tracking has ended (or the weapon was switched/dropped).
 	if (tracked != INVALID_ENT_REFERENCE && (tracked != active || !GetEntProp(tracked, Prop_Send, "m_bInReload")))
 	{
-		FinishGunslingerReload(client, tracked, tracked == active);
+		FinishMagReload(client, tracked, tracked == active);
 	}
 	else if (tracked == INVALID_ENT_REFERENCE && g_iReloadWeaponRef[client] != INVALID_ENT_REFERENCE)
 	{
@@ -1553,30 +1649,22 @@ public void OnClientPostThinkPost(int client)
 		g_iSavedClip[client] = -1;
 	}
 
-	int kind = GetPistolKind(active);
+	int kind = GetMagKind(active);
 	if (kind == -1)
 	{
 		return;
 	}
 
-	// Start tracking a reload (one the game started on its own, e.g. when empty).
+	// Track a reload the game started on its own (e.g. when empty).
 	if (g_iReloadWeaponRef[client] == INVALID_ENT_REFERENCE && GetEntProp(active, Prop_Send, "m_bInReload"))
 	{
 		g_iReloadWeaponRef[client] = EntIndexToEntRef(active);
 	}
-	else if (g_iSavedClip[client] != -1 && EntRefToEntIndex(g_iReloadWeaponRef[client]) == active
-		&& !GetEntProp(active, Prop_Send, "m_bInReload"))
-	{
-		// We lowered the clip but the game didn't start a reload this tick: put it back.
-		SetEntProp(active, Prop_Send, "m_iClip1", g_iSavedClip[client]);
-		g_iSavedClip[client] = -1;
-		g_iReloadWeaponRef[client] = INVALID_ENT_REFERENCE;
-	}
 
-	// Fire rate: shorten the delay before the next shot.
-	if (shot && !GetEntProp(active, Prop_Send, "m_bInReload"))
+	// Gunslinger fire rate: shorten the delay before the next pistol/magnum shot.
+	if (shot && IsPistolKind(kind) && !GetEntProp(active, Prop_Send, "m_bInReload"))
 	{
-		int level = GetGunslingerLevel(client);
+		int level = GetMagLevel(client, kind);
 		if (level > 0)
 		{
 			float now = GetGameTime();
@@ -1590,33 +1678,49 @@ public void OnClientPostThinkPost(int client)
 	}
 }
 
-void FinishGunslingerReload(int client, int weapon, bool stillActive)
+void FinishMagReload(int client, int weapon, bool stillActive)
 {
 	int saved = g_iSavedClip[client];
 	g_iSavedClip[client] = -1;
 	g_iReloadWeaponRef[client] = INVALID_ENT_REFERENCE;
 
-	int kind = GetPistolKind(weapon);
+	int kind = GetMagKind(weapon);
 	if (kind == -1)
 	{
 		return;
 	}
 	int clip = GetEntProp(weapon, Prop_Send, "m_iClip1");
-	// Pistols have unlimited reserve, so a finished reload fills to the game's size;
-	// a cancelled one (weapon switched, still short) leaves the clip below it.
-	bool finished = stillActive && clip >= g_iBaseClip[kind];
-	if (finished)
+	int reserve = GetReserve(client, weapon, kind);
+	// A finished reload fills to the game's size (or empties a limited reserve);
+	// a cancelled one leaves the clip where it was.
+	bool finished = stillActive && (clip >= g_iBaseClip[kind] || (reserve == 0 && clip > (saved != -1 ? g_iLoweredClip[client] : 0)));
+	if (!finished)
 	{
-		g_iBaseClip[kind] = clip;
-		int level = GetGunslingerLevel(client);
-		if (level > 0)
+		if (saved != -1)
 		{
-			SetEntProp(weapon, Prop_Send, "m_iClip1", GetGunslingerClip(kind, level));
-			DebugPrint(client, "Gunslinger magazine %d (game %d)", GetGunslingerClip(kind, level), clip);
+			SetEntProp(weapon, Prop_Send, "m_iClip1", saved);	// give the real count back
 		}
+		return;
+	}
+
+	if (IsPistolKind(kind) && saved == -1)
+	{
+		g_iBaseClip[kind] = clip;	// unlimited reserve: the game filled to its own size
+	}
+	// Rounds actually in the magazine: what the game loaded on top of the real count.
+	if (saved != -1)
+	{
+		clip = saved + (clip - g_iLoweredClip[client]);
+	}
+	int level = GetMagLevel(client, kind);
+	if (level > 0)
+	{
+		int size = GetMagSize(kind, level);
+		TopUpClip(client, weapon, kind, clip, size);
+		DebugPrint(client, "magazine %d/%d", GetEntProp(weapon, Prop_Send, "m_iClip1"), size);
 	}
 	else if (saved != -1)
 	{
-		SetEntProp(weapon, Prop_Send, "m_iClip1", saved);	// reload cancelled: give the real count back
+		SetEntProp(weapon, Prop_Send, "m_iClip1", clip);
 	}
 }
