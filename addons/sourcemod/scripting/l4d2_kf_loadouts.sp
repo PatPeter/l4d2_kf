@@ -8,7 +8,8 @@
  *
  * Default weapon rules:
  * - Each survivor perk has its own choice, saved with clientprefs.
- * - The choices are the items that perk levels with (see g_Items). Survivalist
+ * - The choices are the items that perk levels with (see g_Items): tier 1 items
+ *   at level 5, everything at level 6. Survivalist
  *   levels on kills with anything, so it may choose any item.
  * - Given once per life: on player_spawn, or when progress/cookies finish loading
  *   if that happens later.
@@ -49,6 +50,7 @@
 enum struct Item
 {
 	KFPerk perk;
+	int level;			// 5 = tier 1, 6 = tier 2
 	int slot;
 	char id[24];		// saved in the cookie
 	char give[24];		// argument to "give"
@@ -57,64 +59,67 @@ enum struct Item
 }
 
 // The items each perk levels with (l4d2_kf_perks BuildWeaponMaps / ClassifyDamage).
+// Tier 1 items (level 5) are the game's tier 1 weapons and lighter items; tier 2
+// (level 6) are tier 2 weapons, the M60/grenade launcher/chainsaw/magnum, and
+// medkit-slot items.
 Item g_Items[] =
 {
 	// Medic: heals, defibs, and pills/adrenaline/medkits/defibs given to teammates
-	{ Perk_Medic, SLOT_MEDKIT, "first_aid_kit", "first_aid_kit", "First Aid Kit", 0 },
-	{ Perk_Medic, SLOT_MEDKIT, "defibrillator", "defibrillator", "Defibrillator", 0 },
-	{ Perk_Medic, SLOT_PILLS, "pain_pills", "pain_pills", "Pain Pills", 0 },
-	{ Perk_Medic, SLOT_PILLS, "adrenaline", "adrenaline", "Adrenaline", 0 },
+	{ Perk_Medic, 6, SLOT_MEDKIT, "first_aid_kit", "first_aid_kit", "First Aid Kit", 0 },
+	{ Perk_Medic, 6, SLOT_MEDKIT, "defibrillator", "defibrillator", "Defibrillator", 0 },
+	{ Perk_Medic, 5, SLOT_PILLS, "pain_pills", "pain_pills", "Pain Pills", 0 },
+	{ Perk_Medic, 5, SLOT_PILLS, "adrenaline", "adrenaline", "Adrenaline", 0 },
 
 	// Support: shotgun damage
-	{ Perk_Support, SLOT_PRIMARY, "pumpshotgun", "pumpshotgun", "Pump Shotgun", 0 },
-	{ Perk_Support, SLOT_PRIMARY, "shotgun_chrome", "shotgun_chrome", "Chrome Shotgun", 0 },
-	{ Perk_Support, SLOT_PRIMARY, "autoshotgun", "autoshotgun", "Tactical Shotgun", 0 },
-	{ Perk_Support, SLOT_PRIMARY, "shotgun_spas", "shotgun_spas", "SPAS Shotgun", 0 },
+	{ Perk_Support, 5, SLOT_PRIMARY, "pumpshotgun", "pumpshotgun", "Pump Shotgun", 0 },
+	{ Perk_Support, 5, SLOT_PRIMARY, "shotgun_chrome", "shotgun_chrome", "Chrome Shotgun", 0 },
+	{ Perk_Support, 6, SLOT_PRIMARY, "autoshotgun", "autoshotgun", "Tactical Shotgun", 0 },
+	{ Perk_Support, 6, SLOT_PRIMARY, "shotgun_spas", "shotgun_spas", "SPAS Shotgun", 0 },
 
 	// Commando: SMG and rifle damage
-	{ Perk_Commando, SLOT_PRIMARY, "smg", "smg", "SMG", 0 },
-	{ Perk_Commando, SLOT_PRIMARY, "smg_silenced", "smg_silenced", "Silenced SMG", 0 },
-	{ Perk_Commando, SLOT_PRIMARY, "smg_mp5", "smg_mp5", "MP5", 0 },
-	{ Perk_Commando, SLOT_PRIMARY, "rifle", "rifle", "M16", 0 },
-	{ Perk_Commando, SLOT_PRIMARY, "rifle_ak47", "rifle_ak47", "AK-47", 0 },
-	{ Perk_Commando, SLOT_PRIMARY, "rifle_desert", "rifle_desert", "Combat Rifle", 0 },
-	{ Perk_Commando, SLOT_PRIMARY, "rifle_sg552", "rifle_sg552", "SG552", 0 },
-	{ Perk_Commando, SLOT_PRIMARY, "rifle_m60", "rifle_m60", "M60", 0 },
+	{ Perk_Commando, 5, SLOT_PRIMARY, "smg", "smg", "SMG", 0 },
+	{ Perk_Commando, 5, SLOT_PRIMARY, "smg_silenced", "smg_silenced", "Silenced SMG", 0 },
+	{ Perk_Commando, 5, SLOT_PRIMARY, "smg_mp5", "smg_mp5", "MP5", 0 },
+	{ Perk_Commando, 6, SLOT_PRIMARY, "rifle", "rifle", "M16", 0 },
+	{ Perk_Commando, 6, SLOT_PRIMARY, "rifle_ak47", "rifle_ak47", "AK-47", 0 },
+	{ Perk_Commando, 6, SLOT_PRIMARY, "rifle_desert", "rifle_desert", "Combat Rifle", 0 },
+	{ Perk_Commando, 6, SLOT_PRIMARY, "rifle_sg552", "rifle_sg552", "SG552", 0 },
+	{ Perk_Commando, 6, SLOT_PRIMARY, "rifle_m60", "rifle_m60", "M60", 0 },
 
 	// Sharpshooter: the snipers (the guns mapped to Sharpshooter)
-	{ Perk_Sharpshooter, SLOT_PRIMARY, "hunting_rifle", "hunting_rifle", "Hunting Rifle", 0 },
-	{ Perk_Sharpshooter, SLOT_PRIMARY, "sniper_military", "sniper_military", "Military Sniper", 0 },
-	{ Perk_Sharpshooter, SLOT_PRIMARY, "sniper_scout", "sniper_scout", "Scout", 0 },
-	{ Perk_Sharpshooter, SLOT_PRIMARY, "sniper_awp", "sniper_awp", "AWP", 0 },
+	{ Perk_Sharpshooter, 5, SLOT_PRIMARY, "hunting_rifle", "hunting_rifle", "Hunting Rifle", 0 },
+	{ Perk_Sharpshooter, 6, SLOT_PRIMARY, "sniper_military", "sniper_military", "Military Sniper", 0 },
+	{ Perk_Sharpshooter, 5, SLOT_PRIMARY, "sniper_scout", "sniper_scout", "Scout", 0 },
+	{ Perk_Sharpshooter, 6, SLOT_PRIMARY, "sniper_awp", "sniper_awp", "AWP", 0 },
 
 	// Berserker: melee and chainsaw damage
-	{ Perk_Berserker, SLOT_SECONDARY, "baseball_bat", "baseball_bat", "Baseball Bat", IF_MELEE },
-	{ Perk_Berserker, SLOT_SECONDARY, "cricket_bat", "cricket_bat", "Cricket Bat", IF_MELEE },
-	{ Perk_Berserker, SLOT_SECONDARY, "crowbar", "crowbar", "Crowbar", IF_MELEE },
-	{ Perk_Berserker, SLOT_SECONDARY, "electric_guitar", "electric_guitar", "Electric Guitar", IF_MELEE },
-	{ Perk_Berserker, SLOT_SECONDARY, "fireaxe", "fireaxe", "Fire Axe", IF_MELEE },
-	{ Perk_Berserker, SLOT_SECONDARY, "frying_pan", "frying_pan", "Frying Pan", IF_MELEE },
-	{ Perk_Berserker, SLOT_SECONDARY, "golfclub", "golfclub", "Golf Club", IF_MELEE },
-	{ Perk_Berserker, SLOT_SECONDARY, "katana", "katana", "Katana", IF_MELEE },
-	{ Perk_Berserker, SLOT_SECONDARY, "knife", "knife", "Knife", IF_MELEE },
-	{ Perk_Berserker, SLOT_SECONDARY, "machete", "machete", "Machete", IF_MELEE },
-	{ Perk_Berserker, SLOT_SECONDARY, "tonfa", "tonfa", "Nightstick", IF_MELEE },
-	{ Perk_Berserker, SLOT_SECONDARY, "pitchfork", "pitchfork", "Pitchfork", IF_MELEE },
-	{ Perk_Berserker, SLOT_SECONDARY, "shovel", "shovel", "Shovel", IF_MELEE },
-	{ Perk_Berserker, SLOT_SECONDARY, "chainsaw", "chainsaw", "Chainsaw", 0 },
+	{ Perk_Berserker, 5, SLOT_SECONDARY, "baseball_bat", "baseball_bat", "Baseball Bat", IF_MELEE },
+	{ Perk_Berserker, 5, SLOT_SECONDARY, "cricket_bat", "cricket_bat", "Cricket Bat", IF_MELEE },
+	{ Perk_Berserker, 5, SLOT_SECONDARY, "crowbar", "crowbar", "Crowbar", IF_MELEE },
+	{ Perk_Berserker, 5, SLOT_SECONDARY, "electric_guitar", "electric_guitar", "Electric Guitar", IF_MELEE },
+	{ Perk_Berserker, 5, SLOT_SECONDARY, "fireaxe", "fireaxe", "Fire Axe", IF_MELEE },
+	{ Perk_Berserker, 5, SLOT_SECONDARY, "frying_pan", "frying_pan", "Frying Pan", IF_MELEE },
+	{ Perk_Berserker, 5, SLOT_SECONDARY, "golfclub", "golfclub", "Golf Club", IF_MELEE },
+	{ Perk_Berserker, 5, SLOT_SECONDARY, "katana", "katana", "Katana", IF_MELEE },
+	{ Perk_Berserker, 5, SLOT_SECONDARY, "knife", "knife", "Knife", IF_MELEE },
+	{ Perk_Berserker, 5, SLOT_SECONDARY, "machete", "machete", "Machete", IF_MELEE },
+	{ Perk_Berserker, 5, SLOT_SECONDARY, "tonfa", "tonfa", "Nightstick", IF_MELEE },
+	{ Perk_Berserker, 5, SLOT_SECONDARY, "pitchfork", "pitchfork", "Pitchfork", IF_MELEE },
+	{ Perk_Berserker, 5, SLOT_SECONDARY, "shovel", "shovel", "Shovel", IF_MELEE },
+	{ Perk_Berserker, 6, SLOT_SECONDARY, "chainsaw", "chainsaw", "Chainsaw", 0 },
 
 	// Firebug: fire damage
-	{ Perk_Firebug, SLOT_THROWABLE, "molotov", "molotov", "Molotov", 0 },
-	{ Perk_Firebug, SLOT_MEDKIT, "upgradepack_incendiary", "upgradepack_incendiary", "Incendiary Ammo Pack", 0 },
+	{ Perk_Firebug, 5, SLOT_THROWABLE, "molotov", "molotov", "Molotov", 0 },
+	{ Perk_Firebug, 6, SLOT_MEDKIT, "upgradepack_incendiary", "upgradepack_incendiary", "Incendiary Ammo Pack", 0 },
 
 	// Demolitions: explosive damage
-	{ Perk_Demolitions, SLOT_PRIMARY, "grenade_launcher", "grenade_launcher", "Grenade Launcher", 0 },
-	{ Perk_Demolitions, SLOT_THROWABLE, "pipe_bomb", "pipe_bomb", "Pipe Bomb", 0 },
-	{ Perk_Demolitions, SLOT_MEDKIT, "upgradepack_explosive", "upgradepack_explosive", "Explosive Ammo Pack", 0 },
+	{ Perk_Demolitions, 6, SLOT_PRIMARY, "grenade_launcher", "grenade_launcher", "Grenade Launcher", 0 },
+	{ Perk_Demolitions, 5, SLOT_THROWABLE, "pipe_bomb", "pipe_bomb", "Pipe Bomb", 0 },
+	{ Perk_Demolitions, 6, SLOT_MEDKIT, "upgradepack_explosive", "upgradepack_explosive", "Explosive Ammo Pack", 0 },
 
 	// Gunslinger: pistol damage
-	{ Perk_Gunslinger, SLOT_SECONDARY, "dual_pistols", "pistol", "Dual Pistols", IF_GIVE_TWICE },
-	{ Perk_Gunslinger, SLOT_SECONDARY, "pistol_magnum", "pistol_magnum", "Magnum", 0 },
+	{ Perk_Gunslinger, 5, SLOT_SECONDARY, "dual_pistols", "pistol", "Dual Pistols", IF_GIVE_TWICE },
+	{ Perk_Gunslinger, 6, SLOT_SECONDARY, "pistol_magnum", "pistol_magnum", "Magnum", 0 },
 };
 
 static const char g_sPerkKeys[SURVIVOR_PERKS][] =
@@ -373,7 +378,7 @@ void GrantDefault(int client)
 	g_bGranted[client] = true;
 
 	int item = g_iChoice[client][perk];
-	if (item == -1 || KF_GetPerkLevel(client, view_as<KFPerk>(perk)) < MIN_LEVEL)
+	if (item == -1 || KF_GetPerkLevel(client, view_as<KFPerk>(perk)) < g_Items[item].level)
 	{
 		return;
 	}
@@ -611,6 +616,7 @@ void ShowWeaponMenu(int client)
 	char name[64], info[8], item[64];
 	KF_GetPerkName(view_as<KFPerk>(perk), name, sizeof(name));
 	int choice = g_iChoice[client][perk];
+	int level = KF_GetPerkLevel(client, view_as<KFPerk>(perk));
 
 	Menu menu = new Menu(WeaponMenuHandler);
 	menu.SetTitle("%s default weapon\nGiven on spawn into an empty slot\n ", name);
@@ -623,8 +629,16 @@ void ShowWeaponMenu(int client)
 			continue;
 		}
 		IntToString(i, info, sizeof(info));
-		FormatEx(item, sizeof(item), "%s%s", i == choice ? "> " : "", g_Items[i].name);
-		menu.AddItem(info, item);
+		if (level >= g_Items[i].level)
+		{
+			FormatEx(item, sizeof(item), "%s%s", i == choice ? "> " : "", g_Items[i].name);
+			menu.AddItem(info, item);
+		}
+		else
+		{
+			FormatEx(item, sizeof(item), "%s (level %d)", g_Items[i].name, g_Items[i].level);
+			menu.AddItem(info, item, ITEMDRAW_DISABLED);
+		}
 	}
 
 	menu.ExitBackButton = true;
@@ -658,7 +672,8 @@ void SetChoice(int client, int item)
 {
 	int perk = GetActivePerk(client);
 	if (perk == -1 || KF_GetPerkLevel(client, view_as<KFPerk>(perk)) < MIN_LEVEL
-		|| (item != -1 && (item < 0 || item >= sizeof(g_Items) || !IsItemForPerk(item, perk))))
+		|| (item != -1 && (item < 0 || item >= sizeof(g_Items) || !IsItemForPerk(item, perk)
+			|| KF_GetPerkLevel(client, view_as<KFPerk>(perk)) < g_Items[item].level)))
 	{
 		return;
 	}
