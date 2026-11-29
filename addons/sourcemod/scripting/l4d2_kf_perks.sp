@@ -2220,6 +2220,7 @@ enum struct TopEntry
 	int req[PERK_COUNT];		// second-requirement stat value per perk
 	int level[PERK_COUNT];
 	int hist[MAX_LEVELS + 1];	// number of perks at each level
+	int total;					// sum of all levels in the list
 	bool online;				// levels come from memory, not the database
 }
 
@@ -2432,6 +2433,7 @@ public void OnTop10Loaded(Database db, any data, int numQueries, DBResultSet[] r
 			list.Erase(i);
 			continue;
 		}
+		e.total = total;
 		list.SetArray(i, e);
 	}
 
@@ -2440,9 +2442,14 @@ public void OnTop10Loaded(Database db, any data, int numQueries, DBResultSet[] r
 	delete list;
 }
 
-// More perks at the highest level first, then the next level down, and so on.
+// Highest sum of levels first. Equal sums: more perks at the highest level
+// first, then the next level down, and so on.
 int CompareTopHist(TopEntry a, TopEntry b)
 {
+	if (a.total != b.total)
+	{
+		return b.total - a.total;
+	}
 	for (int lv = MAX_LEVELS; lv >= 0; lv--)
 	{
 		if (a.hist[lv] != b.hist[lv])
@@ -2522,7 +2529,7 @@ void ShowTop10(int client, ArrayList list, bool infected, int first, int last)
 		{
 			Format(detail, sizeof(detail), "%s%s%s %d", detail, p > first ? ", " : "", g_sPerkName[p], e.level[p]);
 		}
-		PrintToConsole(client, "  %2d. %s  [%s]  (%s)", rank, e.name, levels, detail);
+		PrintToConsole(client, "  %2d. %s  %d  [%s]  (%s)", rank, e.name, e.total, levels, detail);
 
 		if (panel != null)
 		{
@@ -2531,7 +2538,7 @@ void ShowTop10(int client, ArrayList list, bool infected, int first, int last)
 			{
 				StrCat(shortName, sizeof(shortName), "...");
 			}
-			FormatEx(line, sizeof(line), "%d. %s - %s", rank, shortName, levels);
+			FormatEx(line, sizeof(line), "%d. %s - %d (%s)", rank, shortName, e.total, levels);
 			panel.DrawText(line);
 		}
 	}
