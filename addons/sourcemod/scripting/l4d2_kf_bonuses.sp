@@ -33,6 +33,12 @@
  * Each witch gets an invisible bone-merged copy of its model that carries the
  * glow; SetTransmit sends that copy only to Commandos in range.
  *
+ * Medic / Firebug / Demolitions: the same outline, at the same distances, on
+ * items lying around (item spawns and dropped items, not carried ones):
+ *   Medic       first aid kits, defibrillators, pills, adrenaline (green)
+ *   Firebug     molotovs, gas cans, fireworks crates, incendiary packs (orange)
+ *   Demolitions pipe bombs, propane, oxygen, grenade launchers, explosive packs (yellow)
+ *
  * Crawling: while this plugin is loaded, survivor_allow_crawling is forced to 1
  * (re-applied after configs and if anything changes it), and restored to its
  * previous value when the plugin unloads.
@@ -134,12 +140,17 @@ int g_iHeldMedicLevel[MAXPLAYERS + 1];
 int g_iDoorRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };
 int g_iDoorMaxHealth[MAX_EDICTS];
 
-// Commando witch outline: KF1 Stalker-spotting distance in metres by level;
-// levels above the table use its last entry.
-float g_fCommandoWitchMeters[] = { 4.0, 8.0, 10.0, 12.0, 14.0, 16.0, 16.0 };
-int g_iWitchGlowColor[3] = { 255, 64, 64 };
-int g_iWitchGlowRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };	// witch -> its glow copy
-int g_iGlowWitchRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };	// glow copy -> its witch
+// Spotting outlines (Commando witches, Medic/Firebug/Demolitions items): distance
+// in metres by level, KF1's Stalker-spotting distance; levels above the table use its last entry.
+float g_fSpotMeters[] = { 4.0, 8.0, 10.0, 12.0, 14.0, 16.0, 16.0 };
+#define GLOW_WITCH		0
+#define GLOW_MEDIC		1
+#define GLOW_FIREBUG	2
+#define GLOW_DEMO		3
+#define GLOW_KIND_COUNT	4
+int g_iGlowRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };		// witch/item -> its glow copy
+int g_iGlowTargetRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };	// glow copy -> its witch/item
+int g_iGlowKind[MAX_EDICTS];										// glow copy -> GLOW_*
 
 // Survivalist crawl speed
 ConVar g_cvCrawlSpeed;
@@ -236,9 +247,9 @@ public void OnPluginStart()
 		{
 			HookDoor(ent);
 		}
-		else if (StrEqual(cls, "witch"))
+		else if (GetEntityGlowKind(ent, cls) != -1)
 		{
-			CreateWitchGlow(ent);
+			CreateGlow(ent, GetEntityGlowKind(ent, cls));
 		}
 	}
 }
@@ -266,7 +277,7 @@ public void OnPluginEnd()
 	}
 	for (int ent = MaxClients + 1; ent < MAX_EDICTS; ent++)
 	{
-		RemoveWitchGlow(ent);
+		RemoveGlow(ent);
 	}
 
 	for (int i = 1; i <= MaxClients; i++)
@@ -741,9 +752,9 @@ public void OnEntityCreated(int entity, const char[] classname)
 	{
 		SDKHook(entity, SDKHook_SpawnPost, OnDoorSpawnPost);
 	}
-	else if (StrEqual(classname, "witch"))
+	else if (StrEqual(classname, "witch") || StrEqual(classname, "weapon_spawn") || GetItemGlowKind(classname) != -1)
 	{
-		SDKHook(entity, SDKHook_SpawnPost, OnWitchSpawnPost);
+		SDKHook(entity, SDKHook_SpawnPost, OnGlowTargetSpawnPost);
 	}
 	else if (StrEqual(classname, "upgrade_ammo_incendiary") || StrEqual(classname, "upgrade_ammo_explosive"))
 	{
@@ -756,7 +767,7 @@ public void OnEntityDestroyed(int entity)
 {
 	if (entity > MaxClients && entity < MAX_EDICTS)
 	{
-		RemoveWitchGlow(entity);
+		RemoveGlow(entity);
 	}
 }
 
@@ -823,33 +834,109 @@ public Action OnDoorTakeDamage(int door, int &attacker, int &inflictor, float &d
 }
 
 // =====================================================================
-// Commando: witch outline within KF1 Stalker-spotting distance
+// Spotting outlines: Commando witches, Medic/Firebug/Demolitions items
 // =====================================================================
 
-public void OnWitchSpawnPost(int witch)
+// Which perk sees a glow, and its colour.
+KFPerk g_GlowPerk[GLOW_KIND_COUNT] = { Perk_Commando, Perk_Medic, Perk_Firebug, Perk_Demolitions };
+int g_iGlowColor[GLOW_KIND_COUNT][3] =
 {
-	// Next frame, so the witch's model is set.
-	RequestFrame(Frame_CreateWitchGlow, EntIndexToEntRef(witch));
+	{ 255, 64, 64 },	// witch (Commando)
+	{ 64, 255, 96 },	// medical items (Medic)
+	{ 255, 128, 0 },	// fire items (Firebug)
+	{ 255, 220, 0 },	// explosive items (Demolitions)
+};
+
+// Glow kind for an item classname (a "_spawn" suffix is ignored), or -1.
+// Follows l4d2_kf_perks' damage associations: Firebug = molotov, gas can,
+// fireworks, incendiary ammo; Demolitions = pipe bomb, propane, oxygen,
+// grenade launcher, explosive ammo; Medic = the four medical items.
+int GetItemGlowKind(const char[] classname)
+{
+	char cls[64];
+	strcopy(cls, sizeof(cls), classname);
+	int len = strlen(cls);
+	if (len > 6 && StrEqual(cls[len - 6], "_spawn"))
+	{
+		cls[len - 6] = '\0';
+	}
+	if (StrEqual(cls, "weapon_first_aid_kit") || StrEqual(cls, "weapon_defibrillator")
+		|| StrEqual(cls, "weapon_pain_pills") || StrEqual(cls, "weapon_adrenaline"))
+	{
+		return GLOW_MEDIC;
+	}
+	if (StrEqual(cls, "weapon_molotov") || StrEqual(cls, "weapon_gascan")
+		|| StrEqual(cls, "weapon_fireworkcrate") || StrEqual(cls, "weapon_upgradepack_incendiary"))
+	{
+		return GLOW_FIREBUG;
+	}
+	if (StrEqual(cls, "weapon_pipe_bomb") || StrEqual(cls, "weapon_propanetank")
+		|| StrEqual(cls, "weapon_oxygentank") || StrEqual(cls, "weapon_grenade_launcher")
+		|| StrEqual(cls, "weapon_upgradepack_explosive"))
+	{
+		return GLOW_DEMO;
+	}
+	return -1;
 }
 
-public void Frame_CreateWitchGlow(int ref)
+// Glow kind for a generic weapon_spawn, by its m_weaponID.
+int GetWeaponIdGlowKind(int id)
 {
-	int witch = EntRefToEntIndex(ref);
-	if (witch != INVALID_ENT_REFERENCE)
+	switch (id)
 	{
-		CreateWitchGlow(witch);
+		case 12, 15, 23, 24:	return GLOW_MEDIC;		// first aid kit, pills, adrenaline, defib
+		case 13, 16, 29, 30:	return GLOW_FIREBUG;	// molotov, gas can, fireworks, incendiary pack
+		case 14, 17, 18, 21, 31:	return GLOW_DEMO;	// pipe bomb, propane, oxygen, grenade launcher, explosive pack
+	}
+	return -1;
+}
+
+// Glow kind for any entity (witch or item), or -1.
+int GetEntityGlowKind(int entity, const char[] classname)
+{
+	if (StrEqual(classname, "witch"))
+	{
+		return GLOW_WITCH;
+	}
+	if (StrEqual(classname, "weapon_spawn"))
+	{
+		return HasEntProp(entity, Prop_Send, "m_weaponID")
+			? GetWeaponIdGlowKind(GetEntProp(entity, Prop_Send, "m_weaponID")) : -1;
+	}
+	return GetItemGlowKind(classname);
+}
+
+public void OnGlowTargetSpawnPost(int entity)
+{
+	// Next frame, so the model (and a weapon_spawn's weapon ID) is set.
+	RequestFrame(Frame_CreateGlow, EntIndexToEntRef(entity));
+}
+
+public void Frame_CreateGlow(int ref)
+{
+	int entity = EntRefToEntIndex(ref);
+	char cls[64];
+	if (entity != INVALID_ENT_REFERENCE && GetEntityClassname(entity, cls, sizeof(cls)))
+	{
+		int kind = GetEntityGlowKind(entity, cls);
+		if (kind != -1)
+		{
+			CreateGlow(entity, kind);
+		}
 	}
 }
 
-void CreateWitchGlow(int witch)
+// An invisible bone-merged copy of the target's model that carries a constant
+// glow; SetTransmit sends it only to players of the right perk within range.
+void CreateGlow(int target, int kind)
 {
-	if (EntRefToEntIndex(g_iWitchGlowRef[witch]) != INVALID_ENT_REFERENCE)
+	if (EntRefToEntIndex(g_iGlowRef[target]) != INVALID_ENT_REFERENCE)
 	{
 		return;
 	}
 
 	char model[PLATFORM_MAX_PATH];
-	GetEntPropString(witch, Prop_Data, "m_ModelName", model, sizeof(model));
+	GetEntPropString(target, Prop_Data, "m_ModelName", model, sizeof(model));
 	if (model[0] == '\0')
 	{
 		return;
@@ -867,14 +954,14 @@ void CreateWitchGlow(int witch)
 	DispatchKeyValue(glow, "disablereceiveshadows", "1");
 
 	float pos[3], ang[3];
-	GetEntPropVector(witch, Prop_Data, "m_vecAbsOrigin", pos);
-	GetEntPropVector(witch, Prop_Data, "m_angRotation", ang);
+	GetEntPropVector(target, Prop_Data, "m_vecAbsOrigin", pos);
+	GetEntPropVector(target, Prop_Data, "m_angRotation", ang);
 	TeleportEntity(glow, pos, ang, NULL_VECTOR);
 	DispatchSpawn(glow);
 
-	// Follow the witch's animation exactly.
+	// Follow the target (and a witch's animation) exactly.
 	SetVariantString("!activator");
-	AcceptEntityInput(glow, "SetParent", witch);
+	AcceptEntityInput(glow, "SetParent", target);
 	SetEntProp(glow, Prop_Send, "m_fEffects", EF_BONEMERGE | EF_BONEMERGE_FASTCULL | EF_NOSHADOW | EF_NORECEIVESHADOW);
 
 	// The copy itself is invisible; only its glow shows.
@@ -885,12 +972,13 @@ void CreateWitchGlow(int witch)
 	SetEntProp(glow, Prop_Send, "m_nGlowRange", 0);	// range is enforced per client in SetTransmit
 	SetEntProp(glow, Prop_Send, "m_nGlowRangeMin", 0);
 	SetEntProp(glow, Prop_Send, "m_glowColorOverride",
-		g_iWitchGlowColor[0] + g_iWitchGlowColor[1] * 256 + g_iWitchGlowColor[2] * 65536);
+		g_iGlowColor[kind][0] + g_iGlowColor[kind][1] * 256 + g_iGlowColor[kind][2] * 65536);
 	SetEntProp(glow, Prop_Send, "m_bFlashing", 0);
 
-	g_iWitchGlowRef[witch] = EntIndexToEntRef(glow);
-	g_iGlowWitchRef[glow] = EntIndexToEntRef(witch);
-	SDKHook(glow, SDKHook_SetTransmit, OnWitchGlowTransmit);
+	g_iGlowRef[target] = EntIndexToEntRef(glow);
+	g_iGlowTargetRef[glow] = EntIndexToEntRef(target);
+	g_iGlowKind[glow] = kind;
+	SDKHook(glow, SDKHook_SetTransmit, OnGlowTransmit);
 }
 
 public void Event_WitchKilled(Event event, const char[] name, bool dontBroadcast)
@@ -898,36 +986,37 @@ public void Event_WitchKilled(Event event, const char[] name, bool dontBroadcast
 	int witch = event.GetInt("witchid");
 	if (witch > MaxClients && witch < MAX_EDICTS)
 	{
-		RemoveWitchGlow(witch);
+		RemoveGlow(witch);
 	}
 }
 
-void RemoveWitchGlow(int witch)
+void RemoveGlow(int target)
 {
-	int glow = EntRefToEntIndex(g_iWitchGlowRef[witch]);
-	g_iWitchGlowRef[witch] = INVALID_ENT_REFERENCE;
+	int glow = EntRefToEntIndex(g_iGlowRef[target]);
+	g_iGlowRef[target] = INVALID_ENT_REFERENCE;
 	if (glow != INVALID_ENT_REFERENCE)
 	{
-		g_iGlowWitchRef[glow] = INVALID_ENT_REFERENCE;
+		g_iGlowTargetRef[glow] = INVALID_ENT_REFERENCE;
 		RemoveEntity(glow);
 	}
 }
 
-// Squared spotting range in units for this client, or 0.0 if they don't get the outline.
-float GetCommandoWitchRangeSq(int client)
+// Squared spotting range in units for this client and glow kind, or 0.0 if they don't see it.
+float GetSpotRangeSq(int client, int kind)
 {
+	KFPerk perk = g_GlowPerk[kind];
 	if (IsFakeClient(client) || GetClientTeam(client) != TEAM_SURVIVOR || !IsPlayerAlive(client)
-		|| !KF_IsClientLoaded(client) || KF_GetClientPerk(client) != Perk_Commando || !KF_AreRewardsEnabled())
+		|| !KF_IsClientLoaded(client) || KF_GetClientPerk(client) != perk || !KF_AreRewardsEnabled())
 	{
 		return 0.0;
 	}
-	int level = KF_GetPerkLevel(client, Perk_Commando);
-	float range = g_fCommandoWitchMeters[level < sizeof(g_fCommandoWitchMeters) ? level : sizeof(g_fCommandoWitchMeters) - 1]
+	int level = KF_GetPerkLevel(client, perk);
+	float range = g_fSpotMeters[level < sizeof(g_fSpotMeters) ? level : sizeof(g_fSpotMeters) - 1]
 		* UNITS_PER_METER;
 	return range * range;
 }
 
-public Action OnWitchGlowTransmit(int glow, int client)
+public Action OnGlowTransmit(int glow, int client)
 {
 	// A parented entity can be flagged to always transmit; clear it so this hook decides.
 	int flags = GetEdictFlags(glow);
@@ -936,13 +1025,27 @@ public Action OnWitchGlowTransmit(int glow, int client)
 		SetEdictFlags(glow, flags & ~FL_EDICT_ALWAYS);
 	}
 
-	int witch = EntRefToEntIndex(g_iGlowWitchRef[glow]);
-	if (witch == INVALID_ENT_REFERENCE || client < 1 || client > MaxClients || !IsClientInGame(client))
+	int target = EntRefToEntIndex(g_iGlowTargetRef[glow]);
+	if (target == INVALID_ENT_REFERENCE || client < 1 || client > MaxClients || !IsClientInGame(client))
 	{
 		return Plugin_Handled;
 	}
 
-	float rangeSq = GetCommandoWitchRangeSq(client);
+	// An item someone is carrying doesn't glow.
+	if (g_iGlowKind[glow] != GLOW_WITCH)
+	{
+		int owner = GetEntPropEnt(target, Prop_Send, "m_hOwnerEntity");
+		if (owner <= 0 && HasEntProp(target, Prop_Send, "m_hOwner"))
+		{
+			owner = GetEntPropEnt(target, Prop_Send, "m_hOwner");
+		}
+		if (owner > 0 && owner <= MaxClients)
+		{
+			return Plugin_Handled;
+		}
+	}
+
+	float rangeSq = GetSpotRangeSq(client, g_iGlowKind[glow]);
 	if (rangeSq <= 0.0)
 	{
 		return Plugin_Handled;
@@ -950,7 +1053,7 @@ public Action OnWitchGlowTransmit(int glow, int client)
 
 	float eye[3], pos[3];
 	GetClientEyePosition(client, eye);
-	GetEntPropVector(witch, Prop_Data, "m_vecAbsOrigin", pos);
+	GetEntPropVector(target, Prop_Data, "m_vecAbsOrigin", pos);
 	return GetVectorDistance(eye, pos, true) <= rangeSq ? Plugin_Continue : Plugin_Handled;
 }
 
