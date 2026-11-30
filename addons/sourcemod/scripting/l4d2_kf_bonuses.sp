@@ -28,8 +28,9 @@
  * second requirement (KF1's welding points).
  *
  * Commando: witches have an outline (visible through walls) that only Commandos
- * see, within KF1's Stalker-spotting distance for their level:
- *   level 0 = 4 m, 1 = 8 m, 2 = 10 m, 3 = 12 m, 4 = 14 m, 5+ = 16 m.
+ * see, within a Fibonacci distance for their level:
+ *   level 0 = 1 m, 1 = 1 m, 2 = 2 m, 3 = 3 m, 4 = 5 m, 5 = 8 m, 6+ = 13 m,
+ * measured from the nearest point between the player's feet and eyes.
  * Each witch gets an invisible bone-merged copy of its model that carries the
  * glow; SetTransmit sends that copy only to Commandos in range.
  *
@@ -168,8 +169,9 @@ int g_iDoorRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };
 int g_iDoorMaxHealth[MAX_EDICTS];
 
 // Spotting outlines (Commando witches, Medic/Firebug/Demolitions items): distance
-// in metres by level, KF1's Stalker-spotting distance; levels above the table use its last entry.
-float g_fSpotMeters[] = { 4.0, 8.0, 10.0, 12.0, 14.0, 16.0, 16.0 };
+// in metres by level, Fibonacci (KF1's 4-16 m Stalker distances saw too much through walls);
+// levels above the table use its last entry.
+float g_fSpotMeters[] = { 1.0, 1.0, 2.0, 3.0, 5.0, 8.0, 13.0 };
 #define GLOW_WITCH		0
 #define GLOW_MEDIC		1
 #define GLOW_FIREBUG	2
@@ -1098,10 +1100,15 @@ public Action OnGlowTransmit(int glow, int client)
 		return Plugin_Handled;
 	}
 
-	float eye[3], pos[3];
+	// Distance from the nearest point between the player's feet and eyes, so a
+	// short range still reaches items on the floor (eyes are ~1.6 m up).
+	float eye[3], feet[3], pos[3];
 	GetClientEyePosition(client, eye);
+	GetClientAbsOrigin(client, feet);
 	GetEntPropVector(target, Prop_Data, "m_vecAbsOrigin", pos);
-	return GetVectorDistance(eye, pos, true) <= rangeSq ? Plugin_Continue : Plugin_Handled;
+	float z = pos[2] < feet[2] ? feet[2] : (pos[2] > eye[2] ? eye[2] : pos[2]);
+	float dx = pos[0] - eye[0], dy = pos[1] - eye[1], dz = pos[2] - z;
+	return dx * dx + dy * dy + dz * dz <= rangeSq ? Plugin_Continue : Plugin_Handled;
 }
 
 // =====================================================================
