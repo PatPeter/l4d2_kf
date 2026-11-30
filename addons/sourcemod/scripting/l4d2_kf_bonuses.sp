@@ -34,11 +34,12 @@
  * Each witch gets an invisible bone-merged copy of its model that carries the
  * glow; SetTransmit sends that copy only to Commandos in range.
  *
- * Medic / Firebug / Demolitions: the same outline, at the same distances, on
- * items lying around (item spawns and dropped items, not carried ones):
- *   Medic       first aid kits, defibrillators, pills, adrenaline
- *   Firebug     molotovs, gas cans, fireworks crates, incendiary packs
- *   Demolitions pipe bombs, propane, oxygen, grenade launchers, explosive packs
+ * Medic / Firebug / Demolitions / Sharpshooter: the same outline, at the same
+ * distances, on items lying around (item spawns and dropped items, not carried ones):
+ *   Medic        first aid kits, defibrillators, pills, adrenaline
+ *   Firebug      molotovs, gas cans, fireworks crates, incendiary packs
+ *   Demolitions  pipe bombs, propane, oxygen, grenade launchers, explosive packs
+ *   Sharpshooter laser sight upgrades (upgrade_laser_sight)
  * in the game's normal white/blue item outline colour.
  *
  * Crawling: while this plugin is loaded, survivor_allow_crawling is forced to 1
@@ -176,7 +177,8 @@ float g_fSpotMeters[] = { 1.0, 1.0, 2.0, 3.0, 5.0, 8.0, 13.0 };
 #define GLOW_MEDIC		1
 #define GLOW_FIREBUG	2
 #define GLOW_DEMO		3
-#define GLOW_KIND_COUNT	4
+#define GLOW_LASER		4
+#define GLOW_KIND_COUNT	5
 int g_iGlowRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };		// witch/item -> its glow copy
 int g_iGlowTargetRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };	// glow copy -> its witch/item
 int g_iGlowKind[MAX_EDICTS];										// glow copy -> GLOW_*
@@ -881,11 +883,11 @@ public Action OnDoorTakeDamage(int door, int &attacker, int &inflictor, float &d
 }
 
 // =====================================================================
-// Spotting outlines: Commando witches, Medic/Firebug/Demolitions items
+// Spotting outlines: Commando witches, Medic/Firebug/Demolitions/Sharpshooter items
 // =====================================================================
 
 // Which perk sees a glow, and its colour.
-KFPerk g_GlowPerk[GLOW_KIND_COUNT] = { Perk_Commando, Perk_Medic, Perk_Firebug, Perk_Demolitions };
+KFPerk g_GlowPerk[GLOW_KIND_COUNT] = { Perk_Commando, Perk_Medic, Perk_Firebug, Perk_Demolitions, Perk_Sharpshooter };
 int g_iGlowColor[GLOW_KIND_COUNT][3] =
 {
 	{ 255, 64, 64 },	// witch (Commando)
@@ -894,6 +896,7 @@ int g_iGlowColor[GLOW_KIND_COUNT][3] =
 	{ 179, 179, 255 },	// medical items (Medic)
 	{ 179, 179, 255 },	// fire items (Firebug)
 	{ 179, 179, 255 },	// explosive items (Demolitions)
+	{ 179, 179, 255 },	// laser sight upgrades (Sharpshooter)
 };
 
 // Glow kind for an item classname (a "_spawn" suffix is ignored), or -1.
@@ -924,6 +927,10 @@ int GetItemGlowKind(const char[] classname)
 		|| StrEqual(cls, "weapon_upgradepack_explosive"))
 	{
 		return GLOW_DEMO;
+	}
+	if (StrEqual(cls, "upgrade_laser_sight"))
+	{
+		return GLOW_LASER;
 	}
 	return -1;
 }
