@@ -105,9 +105,10 @@ None of these values come from a KF1 ladder for the same perk. They reuse KF1 la
 | Survivalist | Kills of commons, each SI and witches | 500 / 2,000 / 10,000 / 53,595 / 75,000 / 107,194 | User, 2026-11-29. Level 4 is L4D's Zombie Genocidest achievement (kill 53,595 infected); level 6 (107,194) is Genocidest twice over. Meant to be near-impossible: a long-term kill counter, not a perk players grind. Replaced the Support/Commando/Berserker damage ladder (25,000 … 5,500,000), which was in kills and so unreachable (~25,000 maps). |
 | Gunslinger | Pistol/dual pistol/magnum damage | 10,000 … 3,500,000 | This plugin's Firebug ladder. KF2's Gunslinger has 25 levels on one XP curve, so it has no 6-level ladder to copy. |
 | Gunslinger | `levels_headshots`: head hits with pistols | 30 … 8,500 | Sharpshooter ladder. Every head hit counts, as in KF2. |
-| Hunter, Tank | Damage to survivors | 25,000 … 5,500,000 | Support/Commando/Berserker ladder (user, 2026-11-15) |
-| Smoker, Spitter, Jockey, Charger | Damage to survivors | 10,000 … 3,500,000 | This plugin's Firebug ladder (user, 2026-11-15; Spitter not confirmed) |
-| Boomer | Bile assist + claw damage | 10,000 … 3,500,000 | This plugin's Firebug ladder |
-| Boomer | `levels_boomed`: survivors boomed | 250 … 100,000 | The Medic ladder. Level 1 changed from 200 to 250 with Medic on 2026-11-28. |
+| Smoker, Boomer, Hunter, Spitter, Jockey | Damage to survivors (Boomer: bile assist + claw) | 250 / 750 / 4,000 / 12,000 / 25,000 / 100,000 | KF1 Field Medic ladder (HP healed; SW, CB). User, 2026-12-05. |
+| Charger, Tank | Damage to survivors | 2,000 / 7,000 / 35,000 / 120,000 / 250,000 / 370,000 | KF1 Support Specialist welding ladder (door HP welded; SW, CB). User, 2026-12-05: the two classes that deal the most damage. |
+| Boomer | `levels_boomed`: survivors boomed | 30 / 100 / 350 / 1,200 / 2,400 / 3,600 | KF1 Commando Stalker-kill ladder, unchanged (SW, CB, CMD). User, 2026-12-05. |
 
-Gunslinger and the Smoker/Spitter/Jockey/Charger/Boomer perks were set to match the Firebug ladder, not chosen for the numbers themselves. If the Firebug ladder ever changes, decide whether they change with it.
+Gunslinger was set to match the Firebug ladder, not chosen for the numbers themselves. If the Firebug ladder ever changes, decide whether it changes with it.
+
+**Infected ladders, 2026-12-05.** Until then infected reused survivor damage ladders (Hunter/Tank 25,000 … 5,500,000; the rest this plugin's Firebug ladder 10,000 … 3,500,000; boomed the Medic ladder 250 … 100,000), and no player of 475 had reached level 1 in any infected perk. Server data at the change (versus/scavenge, `kf_class_avg`): damage per life Smoker 24.9, Boomer 25.4, Hunter 26.3, Spitter 18.7, Jockey 20.3, Charger 27.9, Tank 74.6 (8 lives). Best player per class: 916 (Spitter) to 3,391 (Charger); most survivors boomed: 73. With the new ladders: Smoker 9 L1 / 3 L2, Hunter 15 / 6, Spitter 7 / 3, Jockey 5 / 1, Boomer 4 L1 (held back by boomed), Charger 1 L1, Tank 0.

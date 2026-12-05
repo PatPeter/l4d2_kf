@@ -136,8 +136,9 @@ static const char g_sDefaultNames[PERK_COUNT][] =
 	"Smoker", "Boomer", "Hunter", "Spitter", "Jockey", "Charger", "Tank"
 };
 
-// Killing Floor 1 vanilla level 1-6 requirements. Infected perks reuse the
-// human ladders: Hunter/Tank = Support stack, the rest = Firebug stack.
+// Killing Floor 1 vanilla level 1-6 requirements. Infected perks reuse KF1
+// ladders scaled to infected damage (~25 per life): Charger/Tank = Support
+// welding ladder, the rest = Field Medic ladder.
 static const int g_iDefaultThresholds[PERK_COUNT][6] =
 {
 	{ 250, 750, 4000, 12000, 25000, 100000 },					// Medic: HP healed
@@ -149,13 +150,13 @@ static const int g_iDefaultThresholds[PERK_COUNT][6] =
 	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Demolitions: explosive damage
 	{ 500, 2000, 10000, 53595, 75000, 107194 },		// Survivalist: kills (commons + SI + witches); level 4 = Zombie Genocidest (53,595), level 6 = 2 x Genocidest
 	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Gunslinger: pistol damage (+ headshot hits)
-	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Smoker: damage to survivors
-	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Boomer: bile-assist + claw damage (+ boomed count)
-	{ 25000, 100000, 500000, 1500000, 3500000, 5500000 },		// Hunter: damage to survivors
-	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Spitter: damage to survivors
-	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Jockey: damage to survivors
-	{ 10000, 25000, 100000, 500000, 1500000, 3500000 },		// Charger: damage to survivors
-	{ 25000, 100000, 500000, 1500000, 3500000, 5500000 }		// Tank: damage to survivors
+	{ 250, 750, 4000, 12000, 25000, 100000 },			// Smoker: damage to survivors
+	{ 250, 750, 4000, 12000, 25000, 100000 },			// Boomer: bile-assist + claw damage (+ boomed count)
+	{ 250, 750, 4000, 12000, 25000, 100000 },			// Hunter: damage to survivors
+	{ 250, 750, 4000, 12000, 25000, 100000 },			// Spitter: damage to survivors
+	{ 250, 750, 4000, 12000, 25000, 100000 },			// Jockey: damage to survivors
+	{ 2000, 7000, 35000, 120000, 250000, 370000 },			// Charger: damage to survivors
+	{ 2000, 7000, 35000, 120000, 250000, 370000 }			// Tank: damage to survivors
 };
 
 // ---- Named statistics (saved by NAME in kf_stats, so order here is free) ----
@@ -355,7 +356,7 @@ static const char g_sInfMainLabel[7][] = { "tongue", "bile assist", "pounce", "a
 static const char g_sInfAltLabel[7][] =  { "claw", "claw", "claw", "claw", "claw", "claw", "rock" };
 
 // Second requirements
-static const int g_iDefaultBoomedThresholds[6] = { 250, 750, 4000, 12000, 25000, 100000 };	// Boomer: survivors boomed (KF1 Medic ladder)
+static const int g_iDefaultBoomedThresholds[6] = { 30, 100, 350, 1200, 2400, 3600 };			// Boomer: survivors boomed (KF1 Commando Stalker-kill ladder)
 static const int g_iDefaultSavesThresholds[6] = { 20, 100, 500, 1500, 3000, 5000 };			// Medic: pin saves + revives + ledge saves
 static const int g_iDefaultHeadshotThresholds[6] = { 30, 100, 700, 2500, 5500, 8500 };		// Gunslinger: headshot hits
 static const int g_iDefaultWitchThresholds[6] = { 3, 10, 35, 120, 240, 360 };				// Commando: witch kills with SMGs/rifles (KF1 Stalkers / 10)

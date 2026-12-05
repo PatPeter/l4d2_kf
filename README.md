@@ -67,10 +67,10 @@ The total progress needed for each level, and the defaults in `configs/kf_perks.
 | Berserker | Melee damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
 | Firebug | Fire damage | 10,000 | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 |
 | Demolitions | Explosive damage | 10,000 | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 |
-| Hunter, Tank | Damage to survivors | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
-| Smoker, Spitter, Jockey, Charger | Damage to survivors | 10,000 | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 |
-| Boomer | Bile assist + claw damage | 10,000 | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 |
-| Boomer (also required) | Survivors boomed | 250 | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
+| Smoker, Hunter, Spitter, Jockey | Damage to survivors | 250 | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
+| Charger, Tank | Damage to survivors | 2,000 | 7,000 | 35,000 | 120,000 | 250,000 | 370,000 |
+| Boomer | Bile assist + claw damage | 250 | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
+| Boomer (also required) | Survivors boomed | 30 | 100 | 350 | 1,200 | 2,400 | 3,600 |
 
 Firebug and Demolitions are deliberately one step easier per level than Killing Floor 1 (25,000 … 5,500,000). L4D2 has no fire weapons and almost no demolitions weapons, so fire and explosive damage only come from throwables, props, the grenade launcher and upgraded ammo.
 
