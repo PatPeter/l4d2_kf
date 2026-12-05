@@ -20,12 +20,14 @@
  * entity and follows it through drops, pickups and further passes. Whoever uses
  * it gets the bonus of the higher of their own Medic level and the item's.
  *
- * Support: a melee hit (weapon_melee) on a door from a Support survivor does no
- * damage and instead repairs the door by the damage the hit would have done, up
- * to the health it spawned with. Broken doors can't be repaired; unbreakable
- * doors (spawned with no health) are left alone. Other survivors damage doors
- * normally. The health restored is added to "support_door_repair", Support's
- * second requirement (KF1's welding points).
+ * Door repair: a melee hit (weapon_melee) on a door from any human survivor
+ * does no damage and instead repairs the door by the damage the hit would have
+ * done, up to the health it spawned with (100%). A Support survivor can
+ * overheal it to 100% + 25% per Support level (125% at level 1 ... 250% at 6+).
+ * A door already above the hitter's cap is left as it is. Broken doors can't be
+ * repaired; unbreakable doors (spawned with no health) are left alone. The
+ * health restored is added to "support_door_repair", Support's second
+ * requirement (KF1's welding points), whatever perk the repairer has selected.
  *
  * Commando: witches have an outline (visible through walls) that only Commandos
  * see, within a Fibonacci distance for their level:
@@ -118,6 +120,8 @@
 
 #define CRAWL_BONUS_PER_LEVEL	0.25	// Gunslinger: +25% of survivor_crawl_speed per level
 
+#define DOOR_OVERHEAL_PER_LEVEL	0.25	// Support: door repair cap +25% of spawn health per level
+#define DOOR_OVERHEAL_MAX_LEVEL	6
 #define MEDIC_SPEED_PER_LEVEL	0.025	// Medic: +2.5% movement speed per level
 #define SPEED_MAX_LEVEL	6
 #define CHAINSAW_BASE_FUEL		30		// a fresh chainsaw's fuel (m_iClip1)
@@ -783,7 +787,7 @@ public void Frame_ApplyAdrenalineBonus(DataPack pack)
 }
 
 // =====================================================================
-// Support: melee repairs doors
+// Door repair: any survivor's melee repairs doors; Support overheals them
 // =====================================================================
 
 bool IsDoorClass(const char[] cls)
@@ -845,8 +849,7 @@ public Action OnDoorTakeDamage(int door, int &attacker, int &inflictor, float &d
 	int &weapon, float damageForce[3], float damagePosition[3])
 {
 	if (attacker < 1 || attacker > MaxClients || !IsClientInGame(attacker) || IsFakeClient(attacker)
-		|| GetClientTeam(attacker) != TEAM_SURVIVOR || !KF_AreRewardsEnabled()
-		|| !KF_IsClientLoaded(attacker) || KF_GetClientPerk(attacker) != Perk_Support)
+		|| GetClientTeam(attacker) != TEAM_SURVIVOR || !KF_AreRewardsEnabled())
 	{
 		return Plugin_Continue;
 	}
@@ -857,10 +860,25 @@ public Action OnDoorTakeDamage(int door, int &attacker, int &inflictor, float &d
 		return Plugin_Continue;
 	}
 
-	int maxHealth = g_iDoorRef[door] == EntIndexToEntRef(door) ? g_iDoorMaxHealth[door] : 0;
-	if (maxHealth <= 0)
+	int spawnHealth = g_iDoorRef[door] == EntIndexToEntRef(door) ? g_iDoorMaxHealth[door] : 0;
+	if (spawnHealth <= 0)
 	{
 		return Plugin_Continue;	// unbreakable door: nothing to repair
+	}
+
+	// Everyone repairs up to 100%; Support overheals by 25% per level.
+	int maxHealth = spawnHealth;
+	if (KF_IsClientLoaded(attacker) && KF_GetClientPerk(attacker) == Perk_Support)
+	{
+		int level = KF_GetPerkLevel(attacker, Perk_Support);
+		if (level > DOOR_OVERHEAL_MAX_LEVEL)
+		{
+			level = DOOR_OVERHEAL_MAX_LEVEL;
+		}
+		if (level > 0)
+		{
+			maxHealth = RoundToFloor(float(spawnHealth) * (1.0 + DOOR_OVERHEAL_PER_LEVEL * float(level)));
+		}
 	}
 
 	int health = GetEntProp(door, Prop_Data, "m_iHealth");
@@ -875,7 +893,7 @@ public Action OnDoorTakeDamage(int door, int &attacker, int &inflictor, float &d
 		SetEntProp(door, Prop_Data, "m_iHealth", repaired);
 		// Support's second requirement (KF1 welding points): health actually restored.
 		KF_AddStat(attacker, "support_door_repair", repaired - health);
-		DebugPrint(attacker, "support repaired door %d: %d -> %d / %d hp (support_door_repair %d)",
+		DebugPrint(attacker, "repaired door %d: %d -> %d / %d hp (support_door_repair %d)",
 			door, health, repaired, maxHealth, KF_GetStat(attacker, "support_door_repair"));
 	}
 
