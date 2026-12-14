@@ -27,7 +27,10 @@
  * A door already above the hitter's cap is left as it is. Broken doors can't be
  * repaired; unbreakable doors (spawned with no health) are left alone. The
  * health restored is added to "support_door_repair", Support's second
- * requirement (KF1's welding points), whatever perk the repairer has selected.
+ * requirement (KF1's welding points), whatever perk the repairer has selected,
+ * but only health the door really lost to damage and new overheal above the
+ * highest health it has had: shooting a door at its cap, or one the game set
+ * back on its own, earns nothing.
  *
  * Commando: witches have an outline (visible through walls) that only Commandos
  * see, within a Fibonacci distance for their level:
@@ -172,6 +175,12 @@ int g_iHeldMedicLevel[MAXPLAYERS + 1];
 // Support door repair: health each door spawned with, used as its repair cap.
 int g_iDoorRef[MAX_EDICTS] = { INVALID_ENT_REFERENCE, ... };
 int g_iDoorMaxHealth[MAX_EDICTS];
+// Repair credit: only health the door really lost to damage (g_iDoorDebt) and
+// new overheal above the highest health it has had (g_iDoorPeak) earn points,
+// so shooting a door the game reset, or one already at its cap, earns nothing.
+int g_iDoorPeak[MAX_EDICTS];
+int g_iDoorDebt[MAX_EDICTS];
+int g_iDoorPreHealth[MAX_EDICTS];
 
 // Spotting outlines (Commando witches, Medic/Firebug/Demolitions items): distance
 // in metres by level, Fibonacci (KF1's 4-16 m Stalker distances saw too much through walls);
@@ -835,7 +844,11 @@ void HookDoor(int entity)
 	int maxHealth = GetEntProp(entity, Prop_Data, "m_iMaxHealth");
 	g_iDoorRef[entity] = EntIndexToEntRef(entity);
 	g_iDoorMaxHealth[entity] = maxHealth > health ? maxHealth : health;
+	g_iDoorPeak[entity] = health > g_iDoorMaxHealth[entity] ? health : g_iDoorMaxHealth[entity];
+	g_iDoorDebt[entity] = g_iDoorPeak[entity] - health;
 	SDKHook(entity, SDKHook_TraceAttack, OnDoorTraceAttack);
+	SDKHook(entity, SDKHook_OnTakeDamage, OnDoorTakeDamage);
+	SDKHook(entity, SDKHook_OnTakeDamagePost, OnDoorTakeDamagePost);
 }
 
 bool IsMeleeWeapon(int entity)
@@ -843,6 +856,27 @@ bool IsMeleeWeapon(int entity)
 	char cls[32];
 	return entity > MaxClients && IsValidEntity(entity) && GetEntityClassname(entity, cls, sizeof(cls))
 		&& StrEqual(cls, "weapon_melee");
+}
+
+// Real damage to a door (infected, explosions, ...) is health that may be
+// repaired for points.
+public Action OnDoorTakeDamage(int door, int &attacker, int &inflictor, float &damage, int &damagetype)
+{
+	g_iDoorPreHealth[door] = GetEntProp(door, Prop_Data, "m_iHealth");
+	return Plugin_Continue;
+}
+
+public void OnDoorTakeDamagePost(int door, int attacker, int inflictor, float damage, int damagetype)
+{
+	if (g_iDoorRef[door] != EntIndexToEntRef(door))
+	{
+		return;
+	}
+	int lost = g_iDoorPreHealth[door] - GetEntProp(door, Prop_Data, "m_iHealth");
+	if (lost > 0)
+	{
+		g_iDoorDebt[door] += lost;
+	}
 }
 
 // Bullets call TraceAttack on whatever they hit, whether or not the game would
@@ -893,10 +927,34 @@ public Action OnDoorTraceAttack(int door, int &attacker, int &inflictor, float &
 	if (repaired > health)
 	{
 		SetEntProp(door, Prop_Data, "m_iHealth", repaired);
-		// Support's second requirement (KF1 welding points): health actually restored.
-		KF_AddStat(attacker, "support_door_repair", repaired - health);
-		DebugPrint(attacker, "repaired door %d: %d -> %d / %d hp (support_door_repair %d)",
-			door, health, repaired, maxHealth, KF_GetStat(attacker, "support_door_repair"));
+
+		// Support's second requirement (KF1 welding points): only health lost to
+		// real damage, plus overheal above the door's highest health so far.
+		int peak = g_iDoorPeak[door];
+		int below = (repaired < peak ? repaired : peak) - health;
+		if (below < 0)
+		{
+			below = 0;
+		}
+		int fromDebt = below < g_iDoorDebt[door] ? below : g_iDoorDebt[door];
+		int above = repaired - (health > peak ? health : peak);
+		if (above < 0)
+		{
+			above = 0;
+		}
+		g_iDoorDebt[door] -= fromDebt;
+		if (repaired > peak)
+		{
+			g_iDoorPeak[door] = repaired;
+		}
+
+		int credit = fromDebt + above;
+		if (credit > 0)
+		{
+			KF_AddStat(attacker, "support_door_repair", credit);
+		}
+		DebugPrint(attacker, "repaired door %d: %d -> %d / %d hp, +%d credit (support_door_repair %d)",
+			door, health, repaired, maxHealth, credit, KF_GetStat(attacker, "support_door_repair"));
 	}
 
 	return Plugin_Handled;
