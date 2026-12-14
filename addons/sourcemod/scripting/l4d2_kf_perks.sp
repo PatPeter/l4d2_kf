@@ -196,7 +196,7 @@ enum
 	// Gunslinger: second requirement
 	Stat_GunslingerHeadshots,
 
-	// Support: second requirement (door health repaired with melee, KF1 welding points)
+	// Support: second requirement (door health repaired with bullets, KF1 welding points)
 	Stat_SupportDoorRepair,
 
 	// Medic: second requirement (total) and its breakdown

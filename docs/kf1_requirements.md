@@ -39,9 +39,9 @@ Each KF1 level needs **all** of its requirements. In this plugin, a perk's main 
 | KF1: door HP welded (SW, CB) | 2,000 | 7,000 | 35,000 | 120,000 | 250,000 | 370,000 |
 | KF1: level 6 (SG) | | | | | | 370,000 welded, 5,500,000 damage |
 | Plugin `levels`: shotgun damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
-| Plugin `levels_repair`: door HP repaired with melee | 2,000 | 7,000 | 35,000 | 120,000 | 250,000 | 370,000 |
+| Plugin `levels_repair`: door HP repaired with bullets | 2,000 | 7,000 | 35,000 | 120,000 | 250,000 | 370,000 |
 
-- Welding is replaced by repairing doors with melee (`support_door_repair`). The numbers are copied from KF1 unchanged.
+- Welding is replaced by repairing doors by shooting them (`support_door_repair`; melee at first, changed to bullets because melee never connects with doors, user 2026-12-13). The numbers are copied from KF1 unchanged.
 - Any survivor can repair, up to the door's spawn health, and earns `support_door_repair` whatever perk is selected. KF1 also gives welding points for every weld actually added, to anyone, and none past the door's maximum (`KFUseTrigger.AddWeld`, [source](https://github.com/InsultingPros/KillingFloor/blob/HEAD/KFMod/Classes/KFUseTrigger.uc)).
 - A Support can overheal a door to 125/150/175/200/225/250% of spawn health at levels 1–6 (user, 2026-12-05). KF1 instead makes Support weld faster: code ×1.0/1.25/1.5/1.75/2.5/2.5/2.5 at levels 0–6 (`GetWeldSpeedModifier`, [source](https://github.com/InsultingPros/KillingFloor/blob/HEAD/KFMod/Classes/KFVetSupportSpec.uc)); its description text says +10% at level 0 and +100% at level 4.
 - Level 3 was briefly set to 33,500 from memory (commit `85de49c`). It was corrected to 35,000 from these sources.

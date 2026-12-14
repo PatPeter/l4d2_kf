@@ -20,9 +20,9 @@
  * entity and follows it through drops, pickups and further passes. Whoever uses
  * it gets the bonus of the higher of their own Medic level and the item's.
  *
- * Door repair: a melee hit (weapon_melee) on a door from any human survivor
- * does no damage and instead repairs the door by the damage the hit would have
- * done, up to the health it spawned with (100%). A Support survivor can
+ * Door repair: a bullet (or shotgun pellet) from any human survivor that hits
+ * a door does no damage and instead repairs the door by the damage the hit
+ * would have done, up to the health it spawned with (100%). A Support survivor can
  * overheal it to 100% + 25% per Support level (125% at level 1 ... 250% at 6+).
  * A door already above the hitter's cap is left as it is. Broken doors can't be
  * repaired; unbreakable doors (spawned with no health) are left alone. The
@@ -787,7 +787,7 @@ public void Frame_ApplyAdrenalineBonus(DataPack pack)
 }
 
 // =====================================================================
-// Door repair: any survivor's melee repairs doors; Support overheals them
+// Door repair: any survivor's bullets repair doors; Support overheals them
 // =====================================================================
 
 bool IsDoorClass(const char[] cls)
@@ -835,7 +835,7 @@ void HookDoor(int entity)
 	int maxHealth = GetEntProp(entity, Prop_Data, "m_iMaxHealth");
 	g_iDoorRef[entity] = EntIndexToEntRef(entity);
 	g_iDoorMaxHealth[entity] = maxHealth > health ? maxHealth : health;
-	SDKHook(entity, SDKHook_OnTakeDamage, OnDoorTakeDamage);
+	SDKHook(entity, SDKHook_TraceAttack, OnDoorTraceAttack);
 }
 
 bool IsMeleeWeapon(int entity)
@@ -845,8 +845,10 @@ bool IsMeleeWeapon(int entity)
 		&& StrEqual(cls, "weapon_melee");
 }
 
-public Action OnDoorTakeDamage(int door, int &attacker, int &inflictor, float &damage, int &damagetype,
-	int &weapon, float damageForce[3], float damagePosition[3])
+// Bullets call TraceAttack on whatever they hit, whether or not the game would
+// let survivor bullets damage the door, so the repair hooks it there.
+public Action OnDoorTraceAttack(int door, int &attacker, int &inflictor, float &damage, int &damagetype,
+	int &ammotype, int hitbox, int hitgroup)
 {
 	if (attacker < 1 || attacker > MaxClients || !IsClientInGame(attacker) || IsFakeClient(attacker)
 		|| GetClientTeam(attacker) != TEAM_SURVIVOR || !KF_AreRewardsEnabled())
@@ -854,8 +856,8 @@ public Action OnDoorTakeDamage(int door, int &attacker, int &inflictor, float &d
 		return Plugin_Continue;
 	}
 
-	// The melee weapon may come through as the weapon or as the inflictor.
-	if (!IsMeleeWeapon(weapon) && !IsMeleeWeapon(inflictor))
+	// Guns only (shotgun pellets included); not melee, fire or blasts.
+	if (!(damagetype & (DMG_BULLET | DMG_BUCKSHOT)) || (damagetype & (DMG_BURN | DMG_BLAST)))
 	{
 		return Plugin_Continue;
 	}

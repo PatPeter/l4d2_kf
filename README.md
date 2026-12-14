@@ -61,7 +61,7 @@ The total progress needed for each level, and the defaults in `configs/kf_perks.
 |---|---|---:|---:|---:|---:|---:|---:|
 | Field Medic | Heal points | 250 | 750 | 4,000 | 12,000 | 25,000 | 100,000 |
 | Support Specialist | Shotgun damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
-| Support (also required) | Door HP repaired with melee | 2,000 | 7,000 | 35,000 | 120,000 | 250,000 | 370,000 |
+| Support (also required) | Door HP repaired by shooting doors | 2,000 | 7,000 | 35,000 | 120,000 | 250,000 | 370,000 |
 | Commando | SMG/rifle damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
 | Sharpshooter | Headshot kills | 30 | 100 | 700 | 2,500 | 5,500 | 8,500 |
 | Berserker | Melee damage | 25,000 | 100,000 | 500,000 | 1,500,000 | 3,500,000 | 5,500,000 |
