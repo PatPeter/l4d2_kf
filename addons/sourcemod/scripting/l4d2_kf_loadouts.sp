@@ -1,10 +1,17 @@
 /**
- * l4d2_kf_loadouts - the !perk command for l4d2_kf_perks.
+ * l4d2_kf_loadouts - the !perk and !perks commands for l4d2_kf_perks.
  *
- * !perk lets a survivor choose their perk and, once that perk is level 5 or
- * higher, a "default weapon": one weapon or item they level that perk with,
- * which they are given every time they spawn. It only reads and changes perks
- * through the l4d2_kf_perks natives and forwards.
+ * !perk shows the player's current perk (survivors: the selected perk;
+ * infected: their class), its level, what is needed for the next level, and
+ * every bonus that level gives (collected from the reward plugins with
+ * KF_ListPerkBonuses). It doesn't change perks. From there a survivor whose
+ * perk is level 5 or higher can choose a "default weapon": one weapon or item
+ * they level that perk with, which they are given every time they spawn.
+ *
+ * !perks lists all perks with their levels and progress, and is the only way
+ * to change perk (infected get a read-only list).
+ *
+ * It only reads and changes perks through the l4d2_kf_perks natives and forwards.
  *
  * Default weapon rules:
  * - Each survivor perk has its own choice, saved with clientprefs.
@@ -19,7 +26,6 @@
  * - Changing perk or default weapon before leaving the start area swaps it right
  *   away (the item this plugin gave, if still held, is taken back). After that,
  *   the change takes effect on the next spawn.
- * - Infected get a read-only view of their perks.
  */
 #pragma semicolon 1
 #pragma newdecls required
@@ -29,7 +35,7 @@
 #include <clientprefs>
 #include <l4d2_kf_perks>
 
-#define PLUGIN_VERSION		"2.0"
+#define PLUGIN_VERSION		"2.1"
 
 #define TEAM_SURVIVOR		2
 #define TEAM_INFECTED		3
@@ -145,7 +151,7 @@ public Plugin myinfo =
 {
 	name = "[L4D2] Killing Floor Perk Menu & Default Weapons",
 	author = "",
-	description = "!perk: choose a Killing Floor perk and, from level 5, a default spawn weapon",
+	description = "!perk: current perk, progress and bonuses; !perks: change perk; default spawn weapons from level 5",
 	version = PLUGIN_VERSION,
 	url = ""
 };
@@ -172,8 +178,8 @@ public void OnPluginStart()
 		g_hCookie[p] = new Cookie(name, "Killing Floor default spawn weapon for this perk", CookieAccess_Private);
 	}
 
-	RegConsoleCmd("sm_perk", Cmd_Perk, "Open the perk menu.");
-	RegConsoleCmd("sm_perks", Cmd_Perk, "Open the perk menu.");
+	RegConsoleCmd("sm_perk", Cmd_Perk, "Show your current perk, progress to the next level and its bonuses.");
+	RegConsoleCmd("sm_perks", Cmd_Perks, "Change perk.");
 
 	HookEvent("player_spawn", Event_PlayerSpawn);
 	HookEvent("round_start", Event_RoundStart, EventHookMode_PostNoCopy);
@@ -495,83 +501,140 @@ void CheatCommand(int client, const char[] command, const char[] arg)
 
 public Action Cmd_Perk(int client, int args)
 {
-	if (client == 0)
+	if (CheckMenuClient(client))
 	{
-		ReplyToCommand(client, "[KF] This command is for players only.");
-		return Plugin_Handled;
-	}
-
-	if (!KF_IsClientLoaded(client))
-	{
-		PrintToChat(client, "%s Your perk data hasn't loaded yet.", CHAT_TAG);
-		return Plugin_Handled;
-	}
-
-	if (GetClientTeam(client) == TEAM_INFECTED)
-	{
-		ShowInfectedMenu(client);
-	}
-	else
-	{
-		ShowMainMenu(client);
+		ShowPerkInfo(client);
 	}
 	return Plugin_Handled;
 }
 
-void ShowMainMenu(int client)
+public Action Cmd_Perks(int client, int args)
 {
-	int perk = GetActivePerk(client);
-	if (perk == -1)
+	if (CheckMenuClient(client))
 	{
-		return;
-	}
-
-	char perkName[64], weapon[48], item[96];
-	KF_GetPerkName(view_as<KFPerk>(perk), perkName, sizeof(perkName));
-	int level = KF_GetPerkLevel(client, view_as<KFPerk>(perk));
-	int choice = g_iChoice[client][perk];
-	strcopy(weapon, sizeof(weapon), choice != -1 ? g_Items[choice].name : "none");
-
-	Menu menu = new Menu(MainMenuHandler);
-	menu.SetTitle("Killing Floor Perks\nPerk: %s (level %d)\nDefault weapon: %s\n ", perkName, level, weapon);
-
-	menu.AddItem("perk", "Choose perk");
-	if (!PerkHasItems(perk))
-	{
-		FormatEx(item, sizeof(item), "Choose default weapon (%s has none)", perkName);
-		menu.AddItem("weapon", item, ITEMDRAW_DISABLED);
-	}
-	else if (level >= MIN_LEVEL)
-	{
-		menu.AddItem("weapon", "Choose default weapon");
-	}
-	else
-	{
-		FormatEx(item, sizeof(item), "Choose default weapon (%s level %d)", perkName, MIN_LEVEL);
-		menu.AddItem("weapon", item, ITEMDRAW_DISABLED);
-	}
-
-	menu.Display(client, MENU_TIME_FOREVER);
-}
-
-public int MainMenuHandler(Menu menu, MenuAction action, int param1, int param2)
-{
-	if (action == MenuAction_Select)
-	{
-		char info[16];
-		menu.GetItem(param2, info, sizeof(info));
-		if (StrEqual(info, "perk"))
+		if (GetClientTeam(client) == TEAM_INFECTED)
 		{
-			ShowPerkMenu(param1);
+			ShowInfectedMenu(client);
 		}
 		else
 		{
-			ShowWeaponMenu(param1);
+			ShowPerkMenu(client);
 		}
 	}
-	else if (action == MenuAction_End)
+	return Plugin_Handled;
+}
+
+bool CheckMenuClient(int client)
+{
+	if (client == 0)
 	{
-		delete menu;
+		ReplyToCommand(client, "[KF] This command is for players only.");
+		return false;
+	}
+	if (!KF_IsClientLoaded(client))
+	{
+		PrintToChat(client, "%s Your perk data hasn't loaded yet.", CHAT_TAG);
+		return false;
+	}
+	return true;
+}
+
+// !perk: the current perk, progress to the next level, and the bonuses it gives
+// at the current level. Read-only apart from the default weapon choice; perks
+// are changed with !perks. The same text goes to the client console.
+void ShowPerkInfo(int client)
+{
+	bool infected = GetClientTeam(client) == TEAM_INFECTED;
+	int perk = infected ? view_as<int>(KF_GetInfectedPerk(client)) : GetActivePerk(client);
+
+	Panel panel = new Panel();
+	char line[192], name[64], progress[128];
+
+	if (perk == -1)
+	{
+		panel.SetTitle("Killing Floor Perk");
+		panel.DrawText(infected ? "Spawn as a special infected to see its perk." : "No perk selected.");
+	}
+	else
+	{
+		KFPerk kfPerk = view_as<KFPerk>(perk);
+		int level = KF_GetPerkLevel(client, kfPerk);
+		KF_GetPerkName(kfPerk, name, sizeof(name));
+		KF_FormatPerkProgress(client, kfPerk, progress, sizeof(progress));
+
+		FormatEx(line, sizeof(line), "%s - level %d", name, level);
+		panel.SetTitle(line);
+		PrintToConsole(client, "[KF] %s", line);
+
+		if (StrContains(progress, "(MAX)") != -1 && StrContains(progress, "/") == -1)
+		{
+			FormatEx(line, sizeof(line), "Max level: %s", progress);
+		}
+		else
+		{
+			FormatEx(line, sizeof(line), "To level %d: %s", level + 1, progress);
+		}
+		panel.DrawText(line);
+		PrintToConsole(client, "[KF] %s", line);
+		panel.DrawText(" ");
+
+		ArrayList lines = new ArrayList(ByteCountToCells(128));
+		KF_ListPerkBonuses(client, kfPerk, level, lines);
+		int choice = infected ? -1 : g_iChoice[client][perk];
+		bool canChoose = !infected && level >= MIN_LEVEL && PerkHasItems(perk);
+		if (canChoose && g_cvEnabled.BoolValue)
+		{
+			FormatEx(line, sizeof(line), "Default spawn weapon: %s", choice != -1 ? g_Items[choice].name : "none chosen");
+			lines.PushString(line);
+		}
+
+		if (!KF_AreRewardsEnabled())
+		{
+			panel.DrawText("Bonuses are turned off on this server.");
+			PrintToConsole(client, "[KF] Bonuses are turned off on this server.");
+		}
+		else if (lines.Length == 0)
+		{
+			panel.DrawText(level == 0 ? "No bonuses at level 0." : "No bonuses at this level.");
+			PrintToConsole(client, "[KF] No bonuses at this level.");
+		}
+		else
+		{
+			FormatEx(line, sizeof(line), "Bonuses at level %d:", level);
+			panel.DrawText(line);
+			PrintToConsole(client, "[KF] %s", line);
+			for (int i = 0; i < lines.Length; i++)
+			{
+				lines.GetString(i, progress, sizeof(progress));
+				FormatEx(line, sizeof(line), "- %s", progress);
+				panel.DrawText(line);
+				PrintToConsole(client, "[KF]   %s", line);
+			}
+		}
+		delete lines;
+
+		panel.DrawText(" ");
+		if (canChoose)
+		{
+			panel.DrawItem("Choose default weapon", g_cvEnabled.BoolValue && KF_AreRewardsEnabled() ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+		}
+		if (!infected)
+		{
+			panel.DrawText("Type !perks to change perk.");
+		}
+	}
+
+	panel.CurrentKey = 10;
+	panel.DrawItem("Exit", ITEMDRAW_CONTROL);
+	panel.Send(client, PerkInfoHandler, MENU_TIME_FOREVER);
+	delete panel;
+}
+
+public int PerkInfoHandler(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Select && param2 == 1 && IsClientInGame(param1))
+	{
+		ShowWeaponMenu(param1);
 	}
 	return 0;
 }
@@ -587,7 +650,8 @@ void ShowPerkMenu(int client)
 	Menu menu = new Menu(PerkMenuHandler);
 	char name[64], info[4], item[192], progress[128];
 	KF_GetPerkName(view_as<KFPerk>(selected), name, sizeof(name));
-	menu.SetTitle("Choose perk\nSelected: %s\n ", name);
+	menu.SetTitle("Choose perk\nSelected: %s%s\n ", name,
+		KF_CanChangePerk(client) ? "" : "\nYou can't change perk again this round");
 
 	for (int p = 0; p < SURVIVOR_PERKS; p++)
 	{
@@ -599,7 +663,6 @@ void ShowPerkMenu(int client)
 		menu.AddItem(info, item);
 	}
 
-	menu.ExitBackButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 }
 
@@ -609,15 +672,10 @@ public int PerkMenuHandler(Menu menu, MenuAction action, int param1, int param2)
 	{
 		char info[4];
 		menu.GetItem(param2, info, sizeof(info));
-		KF_SelectPerk(param1, view_as<KFPerk>(StringToInt(info)));
-		if (IsClientInGame(param1))
+		if (KF_SelectPerk(param1, view_as<KFPerk>(StringToInt(info))) && IsClientInGame(param1))
 		{
-			ShowMainMenu(param1);
+			ShowPerkInfo(param1);
 		}
-	}
-	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
-	{
-		ShowMainMenu(param1);
 	}
 	else if (action == MenuAction_End)
 	{
@@ -635,7 +693,7 @@ void ShowWeaponMenu(int client)
 	}
 	if (KF_GetPerkLevel(client, view_as<KFPerk>(perk)) < MIN_LEVEL)
 	{
-		ShowMainMenu(client);
+		ShowPerkInfo(client);
 		return;
 	}
 
@@ -680,12 +738,12 @@ public int WeaponMenuHandler(Menu menu, MenuAction action, int param1, int param
 		SetChoice(param1, StringToInt(info));
 		if (IsClientInGame(param1))
 		{
-			ShowMainMenu(param1);
+			ShowPerkInfo(param1);
 		}
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
 	{
-		ShowMainMenu(param1);
+		ShowPerkInfo(param1);
 	}
 	else if (action == MenuAction_End)
 	{

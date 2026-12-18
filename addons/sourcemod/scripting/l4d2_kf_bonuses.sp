@@ -1882,3 +1882,118 @@ public void Frame_FillChainsaw(DataPack pack)
 	SetEntProp(weapon, Prop_Send, "m_iClip1", fuel);
 	DebugPrint(client, "Berserker chainsaw fuel %d", fuel);
 }
+
+// =====================================================================
+// Bonus descriptions for !perk (KF_ListPerkBonuses)
+// =====================================================================
+
+int CapLevel(int level, int max)
+{
+	return level < 0 ? 0 : (level > max ? max : level);
+}
+
+void AddBonusLine(ArrayList lines, const char[] fmt, any ...)
+{
+	char line[128];
+	VFormat(line, sizeof(line), fmt, 3);
+	lines.PushString(line);
+}
+
+void AddSpotLine(ArrayList lines, int level, const char[] what)
+{
+	float meters = g_fSpotMeters[CapLevel(level, sizeof(g_fSpotMeters) - 1)];
+	AddBonusLine(lines, "See %s through walls within %.0f m", what, meters);
+}
+
+// Keep these in step with the bonuses themselves (same constants and tables).
+public void KF_OnListPerkBonuses(int client, KFPerk perk, int level, ArrayList lines)
+{
+	int speedLevel = CapLevel(level, SPEED_MAX_LEVEL);
+	switch (perk)
+	{
+		case Perk_Medic:
+		{
+			int healTo = g_iMedicHealTo[CapLevel(level, sizeof(g_iMedicHealTo) - 1)];
+			if (healTo > 0)
+			{
+				AddBonusLine(lines, "Medkits heal to at least %d HP", healTo);
+			}
+			AddBonusLine(lines, "Pain pills: +%d temp health", g_iMedicPillsBonus[CapLevel(level, sizeof(g_iMedicPillsBonus) - 1)]);
+			AddBonusLine(lines, "Adrenaline: +%.0f s", float(level + 1) * ADRENALINE_SECONDS_PER_LEVEL);
+			AddBonusLine(lines, "Pills/adrenaline you pass keep your bonus");
+			if (speedLevel > 0)
+			{
+				AddBonusLine(lines, "Movement speed +%.1f%%", MEDIC_SPEED_PER_LEVEL * 100.0 * float(speedLevel));
+			}
+			AddSpotLine(lines, level, "medical items");
+		}
+		case Perk_Support:
+		{
+			int doorLevel = CapLevel(level, DOOR_OVERHEAL_MAX_LEVEL);
+			if (doorLevel > 0)
+			{
+				AddBonusLine(lines, "Shoot doors to repair them up to %.0f%%", 100.0 * (1.0 + DOOR_OVERHEAL_PER_LEVEL * float(doorLevel)));
+			}
+		}
+		case Perk_Commando:
+		{
+			AddSpotLine(lines, level, "witches");
+		}
+		case Perk_Sharpshooter:
+		{
+			AddSpotLine(lines, level, "laser sight upgrades");
+			if (level >= SHARPSHOOTER_LASER_LEVEL)
+			{
+				AddBonusLine(lines, "Laser sight on your primary weapon at spawn");
+			}
+		}
+		case Perk_Berserker:
+		{
+			if (speedLevel > 0)
+			{
+				AddBonusLine(lines, "Movement speed +%.1f%% with melee or chainsaw out", WEAPON_SPEED_PER_LEVEL * 100.0 * float(speedLevel));
+				AddBonusLine(lines, "New chainsaws have %d fuel (normally %d)",
+					RoundToFloor(float(CHAINSAW_BASE_FUEL) * (1.0 + CHAINSAW_FUEL_PER_LEVEL * float(speedLevel))), CHAINSAW_BASE_FUEL);
+			}
+		}
+		case Perk_Firebug, Perk_Demolitions:
+		{
+			bool fire = perk == Perk_Firebug;
+			AddSpotLine(lines, level, fire ? "fire items" : "explosives");
+			if (level >= SPAWN_AMMO_LEVEL)
+			{
+				AddBonusLine(lines, "Spawn with a clip of %s ammo", fire ? "incendiary" : "explosive");
+			}
+			if (!fire)
+			{
+				int clip = GetMagSize(MAG_GRENADE_LAUNCHER, CapLevel(level, GUNSLINGER_MAX_LEVEL));
+				if (clip > g_iBaseClip[MAG_GRENADE_LAUNCHER])
+				{
+					AddBonusLine(lines, "Grenade launcher magazine: %d", clip);
+				}
+			}
+			if (level >= INFINITE_AMMO_PACK_LEVEL)
+			{
+				AddBonusLine(lines, "%s packs you deploy never run out", fire ? "Incendiary" : "Explosive");
+			}
+		}
+		case Perk_Gunslinger:
+		{
+			int magLevel = CapLevel(level, GUNSLINGER_MAX_LEVEL);
+			if (magLevel > 0)
+			{
+				AddBonusLine(lines, "Magazine: pistol %d, dual %d, magnum %d",
+					GetMagSize(PISTOL_SINGLE, magLevel), GetMagSize(PISTOL_DUAL, magLevel), GetMagSize(PISTOL_MAGNUM, magLevel));
+				AddBonusLine(lines, "Pistol fire rate +%.1f%%", GUNSLINGER_ROF_PER_LEVEL * 100.0 * float(magLevel));
+			}
+			if (speedLevel > 0)
+			{
+				AddBonusLine(lines, "Movement speed +%.1f%% with a pistol out", WEAPON_SPEED_PER_LEVEL * 100.0 * float(speedLevel));
+			}
+			if (level > 0)
+			{
+				AddBonusLine(lines, "Crawl %.0f%% faster while incapped", CRAWL_BONUS_PER_LEVEL * 100.0 * float(level));
+			}
+		}
+	}
+}

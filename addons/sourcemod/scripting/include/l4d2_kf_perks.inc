@@ -48,6 +48,19 @@ forward void KF_OnPerkLevelUp(int client, KFPerk perk, int newLevel);
 forward void KF_OnPerkSelected(int client, KFPerk perk);
 
 /**
+ * Called by KF_ListPerkBonuses: add one short, player-readable line to `lines`
+ * (lines.PushString) for each bonus this plugin gives `perk` at `level`.
+ * Describe the bonus as the level grants it; don't check kf_rewards_enabled or
+ * the client's selected perk here.
+ *
+ * @param client        Client the list is for.
+ * @param perk          Perk to describe.
+ * @param level         Level to describe.
+ * @param lines         ArrayList of strings to add to (owned by the caller).
+ */
+forward void KF_OnListPerkBonuses(int client, KFPerk perk, int level, ArrayList lines);
+
+/**
  * Gets the client's selected survivor perk (Medic..Gunslinger).
  *
  * @return              Selected perk, or Perk_None if the data hasn't loaded.
@@ -132,6 +145,13 @@ native void KF_GetPerkName(KFPerk perk, char[] buffer, int maxlen);
  */
 native void KF_FormatPerkProgress(int client, KFPerk perk, char[] buffer, int maxlen);
 
+/**
+ * Collects the bonuses a perk gives at a level from every reward plugin, by
+ * calling KF_OnListPerkBonuses. Lines are appended to `lines`, which must be an
+ * ArrayList of strings (e.g. new ArrayList(ByteCountToCells(128))).
+ */
+native void KF_ListPerkBonuses(int client, KFPerk perk, int level, ArrayList lines);
+
 public SharedPlugin __pl_l4d2_kf_perks =
 {
 	name = "l4d2_kf_perks",
@@ -160,5 +180,6 @@ public void __pl_l4d2_kf_perks_SetNTVOptional()
 	MarkNativeAsOptional("KF_CanChangePerk");
 	MarkNativeAsOptional("KF_GetPerkName");
 	MarkNativeAsOptional("KF_FormatPerkProgress");
+	MarkNativeAsOptional("KF_ListPerkBonuses");
 }
 #endif

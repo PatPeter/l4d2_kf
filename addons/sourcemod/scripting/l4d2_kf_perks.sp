@@ -511,6 +511,7 @@ ConVar g_cvRewards;
 
 GlobalForward g_fwdLevelUp;
 GlobalForward g_fwdSelected;
+GlobalForward g_fwdListBonuses;
 
 public Plugin myinfo =
 {
@@ -547,6 +548,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("KF_CanChangePerk", Native_CanChangePerk);
 	CreateNative("KF_GetPerkName", Native_GetPerkName);
 	CreateNative("KF_FormatPerkProgress", Native_FormatPerkProgress);
+	CreateNative("KF_ListPerkBonuses", Native_ListPerkBonuses);
 	RegPluginLibrary("l4d2_kf_perks");
 
 	g_bLateLoad = late;
@@ -570,6 +572,7 @@ public void OnPluginStart()
 
 	g_fwdLevelUp = new GlobalForward("KF_OnPerkLevelUp", ET_Ignore, Param_Cell, Param_Cell, Param_Cell);
 	g_fwdSelected = new GlobalForward("KF_OnPerkSelected", ET_Ignore, Param_Cell, Param_Cell);
+	g_fwdListBonuses = new GlobalForward("KF_OnListPerkBonuses", ET_Ignore, Param_Cell, Param_Cell, Param_Cell, Param_Cell);
 
 	g_cvPillsDecay = FindConVar("pain_pills_decay_rate");
 
@@ -4021,5 +4024,26 @@ public any Native_FormatPerkProgress(Handle plugin, int numParams)
 	char buffer[128];
 	FormatProgress(client, perk, buffer, sizeof(buffer));
 	SetNativeString(3, buffer, GetNativeCell(4));
+	return 0;
+}
+
+// The reward plugins describe their own bonuses (KF_OnListPerkBonuses), so the
+// descriptions stay next to the values they use.
+public any Native_ListPerkBonuses(Handle plugin, int numParams)
+{
+	int client = GetNativeClient(1);
+	int perk = GetNativePerk(2);
+	int level = GetNativeCell(3);
+	ArrayList lines = view_as<ArrayList>(GetNativeCell(4));
+	if (lines == null)
+	{
+		ThrowNativeError(SP_ERROR_NATIVE, "Invalid lines handle");
+	}
+	Call_StartForward(g_fwdListBonuses);
+	Call_PushCell(client);
+	Call_PushCell(perk);
+	Call_PushCell(level);
+	Call_PushCell(lines);
+	Call_Finish();
 	return 0;
 }
