@@ -36,7 +36,7 @@ There are no automated tests. Verify in game with `kf_debug 1`, which prints eve
 
 | Plugin | Role | Owns |
 |---|---|---|
-| `l4d2_kf_perks` | All perk **tracking**: XP, levels, stats, persistence, perk-change rules | XP sources, `configs/kf_perks.cfg`, the database, `!perkstats`/`!kfstats`/`!top10`, match results, hidden ratings, admin commands (`sm_kf_setstat`, `sm_kf_rating`, `sm_kf_ratingtop`), `kf_debug`, `kf_rewards_enabled`, `kf_xp_multiplier`, `kf_perk_change_anytime`, `kf_rating_log` |
+| `l4d2_kf_perks` | All perk **tracking**: XP, levels, stats, persistence, perk-change rules | XP sources, `configs/kf_perks.cfg`, the database, `!perkstats`/`!kfstats`/`!top10`, match results, hidden ratings, admin commands (`sm_kf_setstat`, `sm_kf_rating`, `sm_kf_ratingtop`), `kf_debug`, `kf_announce`, `kf_rewards_enabled`, `kf_xp_multiplier`, `kf_perk_change_anytime`, `kf_rating_log` |
 | `l4d2_kf_bonuses` | Bonuses applied **automatically**, non-negotiable: the player doesn't choose them | Everything that changes gameplay by perk level without a menu: heal floors, speed, lasers, upgraded ammo, infinite packs, door repair, witch/item outlines, crawl speed |
 | `l4d2_kf_loadouts` | The `!perk` (info) and `!perks` (change perk) commands, and things the survivor **chooses** for their loadout, gated by level | `!perk` info panel, `!perks` perk-selection menu (calls `KF_SelectPerk`), default weapon per perk (clientprefs), `kf_loadouts_enabled` |
 
@@ -63,7 +63,7 @@ All XP logic is in `addons/sourcemod/scripting/l4d2_kf_perks.sp`. The public API
 
 **Perk indices:** 0–8 are survivor perks (`SURVIVOR_PERK_COUNT`, Medic..Demolitions, Survivalist, Gunslinger) and 9–15 are infected perks (`FIRST_INFECTED_PERK`, Smoker..Tank). They are plain `int`s internally (`PERK_COUNT`). Order must match the `KFPerk` enum, the `g_sPerkKeys`/`g_sDefaultNames`/`g_iDefaultThresholds` arrays, and the `perk` column stored in the database. Reordering changes what saved rows mean. v2.1 reordered them without a migration, because no real progress existed yet. Use `view_as<int>(Perk_X)` to convert.
 
-**Progress model (KF1-style):** every perk accumulates its own raw stat all the time, whichever perk is selected. The level is derived as the number of thresholds that stat has reached. All gains go through `AddStat()`, which applies `kf_xp_multiplier` and carries fractional leftovers, then `UpdateLevel()`, which handles the chat announcement, sound and `KF_OnPerkLevelUp` forward. Only loaded human players earn progress: survivors via `IsEarningSurvivor`, and infected via `IsEarningInfected`, which doesn't require being alive.
+**Progress model (KF1-style):** every perk accumulates its own raw stat all the time, whichever perk is selected. The level is derived as the number of thresholds that stat has reached. All gains go through `AddStat()`, which applies `kf_xp_multiplier` and carries fractional leftovers, then `UpdateLevel()`, which handles the announcement (`kf_announce`: 0 nowhere, 1 all chat, 2 the player's team's chat + others' consoles, 3 consoles only (default), 4 chat + consoles, as in `l4d_finale_bonus`), sound and `KF_OnPerkLevelUp` forward. Only loaded human players earn progress: survivors via `IsEarningSurvivor`, and infected via `IsEarningInfected`, which doesn't require being alive.
 
 **XP sources:**
 - **Damage perks** (Support, Commando, Berserker, Firebug, Demolitions, Gunslinger):

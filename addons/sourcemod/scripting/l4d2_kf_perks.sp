@@ -116,6 +116,14 @@
 
 #define CHAT_TAG			"\x04[KF]\x01"
 
+// Values for kf_announce (same as l4d_finale_bonus's finale_escape_bonus_catchup_display,
+// except 2 = the leveling player's team instead of the losing team).
+#define ANNOUNCE_NONE				0	// nowhere
+#define ANNOUNCE_CHAT				1	// all chat
+#define ANNOUNCE_TEAM				2	// the player's team's chat, everyone else's console
+#define ANNOUNCE_CONSOLE			3	// client consoles only
+#define ANNOUNCE_CHAT_AND_CONSOLE	4	// all chat + client consoles
+
 // !top10
 #define TOP_RANKS			10		// show every player ranked this or better
 #define TOP_COOLDOWN		3.0		// seconds between queries per player
@@ -564,7 +572,7 @@ public void OnPluginStart()
 	g_cvChangeAnytime = CreateConVar("kf_perk_change_anytime", "0", "1 = change perk at any time. 0 = free in the start area, then once per round.", _, true, 0.0, true, 1.0);
 	g_cvLevelUpSound = CreateConVar("kf_levelup_sound", "ui/littlereward.wav", "Sound played to a player on level up (empty = none).");
 	g_cvDebug = CreateConVar("kf_debug", "0", "Print every XP gain to the earning player's console.", _, true, 0.0, true, 1.0);
-	g_cvAnnounce = CreateConVar("kf_announce", "0", "1 = tell players their perk and the !perk command when their progress loads.", _, true, 0.0, true, 1.0);
+	g_cvAnnounce = CreateConVar("kf_announce", "3", "Where to show level-ups and the perk reminder when progress loads. 0 = nowhere, 1 = all chat, 2 = the player's team's chat + everyone else's console, 3 = client consoles only, 4 = all chat + client consoles.", _, true, 0.0, true, 4.0);
 	g_cvRewards = CreateConVar("kf_rewards_enabled", "1", "Master switch for perk rewards (spawn loadouts, Medic heal bonus...). 0 = perks only track progress.", _, true, 0.0, true, 1.0);
 	g_cvRatingLog = CreateConVar("kf_rating_log", "1", "Log every hidden rating update to logs/kf_ratings.log.", _, true, 0.0, true, 1.0);
 	AutoExecConfig(true, "l4d2_kf_perks");
@@ -1144,7 +1152,10 @@ void UpdateLevel(int client, int perk)
 
 	for (int level = oldLevel + 1; level <= newLevel; level++)
 	{
-		PrintToChatAll("%s \x03%N\x01 reached \x05%s\x01 level \x04%d\x01!", CHAT_TAG, client, g_sPerkName[perk], level);
+		char chat[192], plain[192];
+		FormatEx(chat, sizeof(chat), "%s \x03%N\x01 reached \x05%s\x01 level \x04%d\x01!", CHAT_TAG, client, g_sPerkName[perk], level);
+		FormatEx(plain, sizeof(plain), "[KF] %N reached %s level %d!", client, g_sPerkName[perk], level);
+		AnnounceLevelUp(client, chat, plain);
 
 		Call_StartForward(g_fwdLevelUp);
 		Call_PushCell(client);
@@ -1158,6 +1169,66 @@ void UpdateLevel(int client, int perk)
 	if (sound[0] != '\0')
 	{
 		EmitSoundToClient(client, sound);
+	}
+}
+
+// Shows a level-up according to kf_announce: chat gets the coloured line, consoles the plain one.
+void AnnounceLevelUp(int client, const char[] chat, const char[] plain)
+{
+	int mode = g_cvAnnounce.IntValue;
+	if (mode == ANNOUNCE_NONE)
+	{
+		return;
+	}
+
+	int team = GetClientTeam(client);
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i))
+		{
+			continue;
+		}
+
+		switch (mode)
+		{
+			case ANNOUNCE_CHAT:
+				PrintToChat(i, "%s", chat);
+			case ANNOUNCE_TEAM:
+			{
+				if (GetClientTeam(i) == team)
+				{
+					PrintToChat(i, "%s", chat);
+				}
+				else
+				{
+					PrintToConsole(i, "%s", plain);
+				}
+			}
+			case ANNOUNCE_CONSOLE:
+				PrintToConsole(i, "%s", plain);
+			case ANNOUNCE_CHAT_AND_CONSOLE:
+			{
+				PrintToChat(i, "%s", chat);
+				PrintToConsole(i, "%s", plain);
+			}
+		}
+	}
+}
+
+// A message for one player under kf_announce: the team modes reduce to that player's chat.
+void AnnounceToClient(int client, const char[] chat, const char[] plain)
+{
+	switch (g_cvAnnounce.IntValue)
+	{
+		case ANNOUNCE_CHAT, ANNOUNCE_TEAM:
+			PrintToChat(client, "%s", chat);
+		case ANNOUNCE_CONSOLE:
+			PrintToConsole(client, "%s", plain);
+		case ANNOUNCE_CHAT_AND_CONSOLE:
+		{
+			PrintToChat(client, "%s", chat);
+			PrintToConsole(client, "%s", plain);
+		}
 	}
 }
 
@@ -3819,12 +3890,13 @@ public void OnClientLoaded(Database db, any userid, int numQueries, DBResultSet[
 	Call_PushCell(g_iSelected[client]);
 	Call_Finish();
 
-	if (g_cvAnnounce.BoolValue)
-	{
-		int sel = g_iSelected[client];
-		PrintToChat(client, "%s Perk: \x05%s\x01 level \x04%d\x01. Type \x05!perk\x01 to view or change perks.",
-			CHAT_TAG, g_sPerkName[sel], g_iLevel[client][sel]);
-	}
+	int sel = g_iSelected[client];
+	char chat[192], plain[192];
+	FormatEx(chat, sizeof(chat), "%s Perk: \x05%s\x01 level \x04%d\x01. Type \x05!perk\x01 to view or \x05!perks\x01 to change perks.",
+		CHAT_TAG, g_sPerkName[sel], g_iLevel[client][sel]);
+	FormatEx(plain, sizeof(plain), "[KF] Perk: %s level %d. Type !perk to view or !perks to change perks.",
+		g_sPerkName[sel], g_iLevel[client][sel]);
+	AnnounceToClient(client, chat, plain);
 }
 
 void SaveClient(int client)

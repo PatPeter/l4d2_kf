@@ -115,7 +115,7 @@ These go in `cfg/sourcemod/l4d2_kf_perks.cfg`, which the plugin creates on first
 | `kf_perk_change_anytime` | `0` | `1` = change perk at any time |
 | `kf_levelup_sound` | `ui/littlereward.wav` | Sound the player hears on level-up (empty = none) |
 | `kf_debug` | `0` | Print every progress gain to the player's console |
-| `kf_announce` | `0` | Tell players their perk and the `!perk` command when their progress loads |
+| `kf_announce` | `3` | Where level-ups and the perk reminder on load are shown: `0` nowhere, `1` all chat, `2` the player's team's chat + everyone else's console, `3` client consoles only, `4` all chat + client consoles |
 
 ## Building and installing
 
