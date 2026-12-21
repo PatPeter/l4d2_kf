@@ -116,7 +116,7 @@
 
 #define CHAT_TAG			"\x04[KF]\x01"
 
-// Values for kf_announce (same as l4d_finale_bonus's finale_escape_bonus_catchup_display,
+// Values for kf_announce (same as l4d2_finale_bonus's finale_escape_bonus_catchup_display,
 // except 2 = the leveling player's team instead of the losing team).
 #define ANNOUNCE_NONE				0	// nowhere
 #define ANNOUNCE_CHAT				1	// all chat
