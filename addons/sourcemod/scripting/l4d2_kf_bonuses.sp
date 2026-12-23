@@ -56,6 +56,12 @@
  * is swapped to the player's value for their own movement (PreThink -> PostThink)
  * and their client is sent the same value so prediction matches.
  *
+ * Gunslinger: the extra pistol spread while incapped
+ * (survivor_incapacitated_accuracy_penalty) is reduced by 1/6 per level, so it is
+ * gone at level 6. Normal spread still applies. The game never applies this
+ * penalty to the magnum. The cvar is swapped around the player's weapon code
+ * (PostThink -> PostThinkPost), and their client is sent the same value.
+ *
  * Medic: +2.5% movement speed per Medic level, levels 1-6 (level 6 = +15%),
  * while Medic is the selected perk and the survivor isn't incapacitated. Uses
  * m_flLaggedMovementValue (networked, so client prediction matches). If another
@@ -122,6 +128,8 @@
 #define EF_BONEMERGE_FASTCULL	0x080
 
 #define CRAWL_BONUS_PER_LEVEL	0.25	// Gunslinger: +25% of survivor_crawl_speed per level
+
+#define DOWNED_ACCURACY_MAX_LEVEL	6	// Gunslinger: incapped accuracy penalty is gone at this level (-1/6 per level)
 
 #define DOOR_OVERHEAL_PER_LEVEL	0.25	// Support: door repair cap +25% of spawn health per level
 #define DOOR_OVERHEAL_MAX_LEVEL	6
@@ -202,6 +210,12 @@ float g_fBaseCrawlSpeed;				// the server's setting
 bool g_bCrawlSwapped;					// cvar currently holds one player's value
 float g_fSentCrawlSpeed[MAXPLAYERS + 1];	// value last sent to the client (0 = server's)
 
+// Gunslinger incapped accuracy
+ConVar g_cvDownedPenalty;
+float g_fBaseDownedPenalty;				// the server's setting
+bool g_bDownedPenaltySwapped;			// cvar currently holds one player's value
+float g_fSentDownedPenalty[MAXPLAYERS + 1] = { -1.0, ... };	// value last sent to the client (-1 = server's)
+
 ConVar g_cvAllowCrawling;
 int g_iAllowCrawlingBefore;				// value to restore on unload
 
@@ -274,6 +288,13 @@ public void OnPluginStart()
 		g_cvCrawlSpeed.AddChangeHook(OnCrawlSpeedChanged);
 	}
 
+	g_cvDownedPenalty = FindConVar("survivor_incapacitated_accuracy_penalty");
+	if (g_cvDownedPenalty != null)
+	{
+		g_fBaseDownedPenalty = g_cvDownedPenalty.FloatValue;
+		g_cvDownedPenalty.AddChangeHook(OnDownedPenaltyChanged);
+	}
+
 	g_cvAllowCrawling = FindConVar("survivor_allow_crawling");
 	if (g_cvAllowCrawling != null)
 	{
@@ -330,6 +351,20 @@ public void OnPluginEnd()
 			}
 		}
 	}
+
+	RestoreDownedPenalty();
+	if (g_cvDownedPenalty != null)
+	{
+		char base[16];
+		FloatToString(g_fBaseDownedPenalty, base, sizeof(base));
+		for (int i = 1; i <= MaxClients; i++)
+		{
+			if (IsClientInGame(i) && !IsFakeClient(i) && g_fSentDownedPenalty[i] >= 0.0)
+			{
+				SendConVarValue(i, g_cvDownedPenalty, base);
+			}
+		}
+	}
 	for (int ent = MaxClients + 1; ent < MAX_EDICTS; ent++)
 	{
 		RemoveGlow(ent);
@@ -354,6 +389,7 @@ public void OnClientPutInServer(int client)
 	g_iHeldMedicLevel[client] = 0;
 	SDKHook(client, SDKHook_WeaponEquipPost, OnWeaponEquipPost);
 	g_fSentCrawlSpeed[client] = 0.0;
+	g_fSentDownedPenalty[client] = -1.0;
 	SDKHook(client, SDKHook_PreThink, OnClientPreThink);
 	SDKHook(client, SDKHook_PostThink, OnClientPostThink);
 	SDKHook(client, SDKHook_PostThinkPost, OnClientPostThinkPost);
@@ -1229,16 +1265,22 @@ public void OnCrawlSpeedChanged(ConVar convar, const char[] oldValue, const char
 	}
 }
 
-// The client's crawl speed, or 0.0 for the server's normal value.
-float GetCrawlBonusSpeed(int client)
+// Gunslinger level of an incapped human Gunslinger, or 0 if no incapped bonus applies.
+int GetDownedGunslingerLevel(int client)
 {
 	if (IsFakeClient(client) || GetClientTeam(client) != TEAM_SURVIVOR || !IsPlayerAlive(client)
 		|| !GetEntProp(client, Prop_Send, "m_isIncapacitated") || GetEntProp(client, Prop_Send, "m_isHangingFromLedge")
 		|| !KF_IsClientLoaded(client) || KF_GetClientPerk(client) != Perk_Gunslinger || !KF_AreRewardsEnabled())
 	{
-		return 0.0;
+		return 0;
 	}
-	int level = KF_GetPerkLevel(client, Perk_Gunslinger);
+	return KF_GetPerkLevel(client, Perk_Gunslinger);
+}
+
+// The client's crawl speed, or 0.0 for the server's normal value.
+float GetCrawlBonusSpeed(int client)
+{
+	int level = GetDownedGunslingerLevel(client);
 	if (level <= 0)
 	{
 		return 0.0;
@@ -1280,6 +1322,7 @@ public void OnClientPreThink(int client)
 public void OnClientPostThink(int client)
 {
 	RestoreCrawlSpeed();
+	ApplyDownedPenalty(client);	// the weapon's spread update runs inside PostThink
 }
 
 void RestoreCrawlSpeed()
@@ -1288,6 +1331,63 @@ void RestoreCrawlSpeed()
 	{
 		g_cvCrawlSpeed.SetFloat(g_fBaseCrawlSpeed, false, false);
 		g_bCrawlSwapped = false;
+	}
+}
+
+// =====================================================================
+// Gunslinger: no (or less) accuracy penalty while incapped
+// =====================================================================
+
+public void OnDownedPenaltyChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	if (!g_bDownedPenaltySwapped)
+	{
+		g_fBaseDownedPenalty = convar.FloatValue;	// a real change by the server/admin
+	}
+}
+
+// Share of the incapped accuracy penalty left at a Gunslinger level (1.0 = all, 0.0 = none).
+float GetDownedPenaltyScale(int level)
+{
+	return 1.0 - float(CapLevel(level, DOWNED_ACCURACY_MAX_LEVEL)) / float(DOWNED_ACCURACY_MAX_LEVEL);
+}
+
+void ApplyDownedPenalty(int client)
+{
+	if (g_cvDownedPenalty == null)
+	{
+		return;
+	}
+
+	int level = GetDownedGunslingerLevel(client);
+	float penalty = level > 0 ? g_fBaseDownedPenalty * GetDownedPenaltyScale(level) : -1.0;
+
+	// Keep the client's prediction in line with the server.
+	if (penalty != g_fSentDownedPenalty[client] && !IsFakeClient(client))
+	{
+		char value[16];
+		FloatToString(level > 0 ? penalty : g_fBaseDownedPenalty, value, sizeof(value));
+		SendConVarValue(client, g_cvDownedPenalty, value);
+		g_fSentDownedPenalty[client] = penalty;
+		if (level > 0)
+		{
+			DebugPrint(client, "gunslinger incapped accuracy penalty %.3f (server %.3f)", penalty, g_fBaseDownedPenalty);
+		}
+	}
+
+	if (level > 0)
+	{
+		g_bDownedPenaltySwapped = true;
+		g_cvDownedPenalty.SetFloat(penalty, false, false);	// not replicated, no chat notice
+	}
+}
+
+void RestoreDownedPenalty()
+{
+	if (g_bDownedPenaltySwapped && g_cvDownedPenalty != null)
+	{
+		g_cvDownedPenalty.SetFloat(g_fBaseDownedPenalty, false, false);
+		g_bDownedPenaltySwapped = false;
 	}
 }
 
@@ -1740,6 +1840,8 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 
 public void OnClientPostThinkPost(int client)
 {
+	RestoreDownedPenalty();
+
 	bool shot = g_bShotThisTick[client];
 	g_bShotThisTick[client] = false;
 	if (!IsClientInGame(client))
@@ -1993,6 +2095,7 @@ public void KF_OnListPerkBonuses(int client, KFPerk perk, int level, ArrayList l
 			if (level > 0)
 			{
 				AddBonusLine(lines, "Crawl %.0f%% faster while incapped", CRAWL_BONUS_PER_LEVEL * 100.0 * float(level));
+				AddBonusLine(lines, "Pistol accuracy penalty while incapped -%.0f%%", 100.0 * (1.0 - GetDownedPenaltyScale(level)));
 			}
 		}
 	}
