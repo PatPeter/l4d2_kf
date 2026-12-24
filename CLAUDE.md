@@ -25,9 +25,9 @@ The Firebug and Demolitions ladders (10,000 … 3,500,000) are intentionally low
 
 - `build.sh` uses the compiler bundled with the server at `~/left4dead2/left4dead2/addons/sourcemod/scripting/` (SourceMod 1.11). The server is 32-bit, so this is `spcomp`, not `spcomp64`.
 - It adds the server's include directory to the include path, which supplies `sdkhooks`, `sdktools`, `left4dhooks`, etc.
-- `SERVER_SM=/path/to/addons/sourcemod` overrides the target server.
+- `SERVER_SM=/path/to/addons/sourcemod` overrides the target server, but `l4d2_` plugins are refused anywhere except a `left4dead2` server.
 - Pushing never overwrites an existing server-side `kf_perks.cfg` unless you pass `--force-config`.
-- Pushing then sends `sm plugins reload <plugin>` for each plugin to the server's `left4dead2` screen session (`SERVER_SCREEN` overrides), `l4d2_kf_perks` first because the others use its natives.
+- Pushing then sends `sm plugins reload <plugin>` for each plugin to the server's `left4dead2` screen session (`SERVER_SCREEN` overrides, together with `SERVER_SM`), `l4d2_kf_perks` first because the others use its natives.
 - Compiled `.smx` files are gitignored.
 
 There are no automated tests. Verify in game with `kf_debug 1`, which prints every XP gain and the perk each hit counted for to the earning player's console. `sm_kf_setstat <target> <perk> <value>` forces level changes.
