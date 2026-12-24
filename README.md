@@ -120,14 +120,15 @@ These go in `cfg/sourcemod/l4d2_kf_perks.cfg`, which the plugin creates on first
 ## Building and installing
 
 ```
-./build.sh                 # compile, then copy to the server
+./build.sh                 # compile, copy to the server and reload
+./build.sh --no-reload     # compile and copy, don't reload
 ./build.sh --no-push       # compile only
 ./build.sh --force-config  # also overwrite the server's kf_perks.cfg
 ```
 
 `build.sh` compiles with the server's own SourceMod compiler, using `spcomp` or `spcomp64` to match the server's architecture. The default server location is `~/left4dead2/left4dead2/addons/sourcemod`; set `SERVER_SM` to use another. Push never overwrites the server's existing `kf_perks.cfg` unless you pass `--force-config`.
 
-After pushing, run `sm plugins reload l4d2_kf_perks` in the server console, or change map.
+After pushing, `build.sh` reloads each plugin through the server's `left4dead2` screen session. Reload only works on plugins the server has already loaded: load a new one with `sm plugins load <plugin>`, or change map.
 
 ## Saving progress
 
